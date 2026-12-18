@@ -273,6 +273,17 @@ async function runMagnetJob(job) {
       return { url: url, path: paths[i] || ((job.name || 'hoerbuch') + '/datei-' + (i + 1) + '.mp3') };
     }).filter(function (p) { return AUDIO_RE.test(p.path); });
   }
+  const FORMAT_PRIORITY = ['m4b', 'm4a', 'mp3', 'flac', 'opus', 'aac', 'wav', 'ogg'];
+  const extOf = function (p) {
+    const m = String(p.path || '').match(/\.([a-z0-9]+)$/i);
+    return m ? m[1].toLowerCase() : '';
+  };
+  let bestFormat = null;
+  for (const ext of FORMAT_PRIORITY) {
+    if (pairs.some(function (p) { return extOf(p) === ext; })) { bestFormat = ext; break; }
+  }
+  if (bestFormat) pairs = pairs.filter(function (p) { return extOf(p) === bestFormat; });
+
   if (!pairs.length) throw new Error('Keine Audiodateien in diesem Torrent gefunden');
   job.state = 'saving';
   let n = 0;
