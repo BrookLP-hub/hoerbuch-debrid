@@ -39,7 +39,9 @@ Werke, eigene Aufnahmen, lizenzierte Quellen).
     }
 
 outputDir muss genau der Ordner sein, den die Audiobookshelf-Bibliothek
-verwendet (in Audiobookshelf unter Bibliotheken nachschlagen).
+verwendet. Auf dem Homedroid ist der gemeinsame Pfad fuer Dienst und
+Audiobookshelf /storage/emulated/0/Audiobooks - er wird automatisch als
+Standard genutzt, wenn er existiert (HD_OUTPUT_DIR/config.json ueberschreiben ihn).
 
 - Real-Debrid-API-Key: https://real-debrid.com/apitoken
 - Audiobookshelf-Token: Einstellungen, Benutzer, API-Token

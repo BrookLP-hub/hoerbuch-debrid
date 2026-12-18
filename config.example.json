@@ -1,7 +1,7 @@
 {
   "provider": "realdebrid",
   "apiKey": "DEIN_DEBRID_API_KEY",
-  "outputDir": "/PFAD/ZUR/ABS_BIBLIOTHEK/Audiobooks",
+  "outputDir": "/storage/emulated/0/Audiobooks",
   "absUrl": "http://127.0.0.1:13378",
   "absToken": "DEIN_AUDIOBOOKSHELF_API_TOKEN",
   "port": 8190,

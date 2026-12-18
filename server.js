@@ -23,7 +23,9 @@ try {
 
 const PROVIDER = String(process.env.HD_PROVIDER || config.provider || 'realdebrid').toLowerCase();
 const API_KEY = process.env.HD_API_KEY || config.apiKey || '';
-const OUTPUT_DIR = process.env.HD_OUTPUT_DIR || config.outputDir || path.join(__dirname, 'downloads');
+const DEFAULT_OUTPUT_DIRS = ['/storage/emulated/0/Audiobooks'];
+const OUTPUT_DIR = process.env.HD_OUTPUT_DIR || config.outputDir ||
+  DEFAULT_OUTPUT_DIRS.find(function (p) { return fs.existsSync(p); }) || path.join(__dirname, 'downloads');
 const ABS_URL = String(process.env.HD_ABS_URL || config.absUrl || 'http://127.0.0.1:13378').replace(/\/+$/, '');
 const ABS_TOKEN = process.env.HD_ABS_TOKEN || config.absToken || '';
 const PORT = Number(process.env.HD_PORT || config.port || 8190);
