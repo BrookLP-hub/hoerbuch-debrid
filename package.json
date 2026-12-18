@@ -1,0 +1,9 @@
+{
+  "name": "hoerbuch-debrid",
+  "version": "1.0.0",
+  "description": "Debrid-Downloader für Hörbücher auf dem Homedroid (lädt in die Audiobookshelf-Bibliothek)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}
