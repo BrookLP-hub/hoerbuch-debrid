@@ -404,6 +404,23 @@ const server = http.createServer(async function (req, res) {
       json({ job: job });
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/fs') {
+      const p = url.searchParams.get('path') || '/';
+      let entries = [];
+      let writable = false;
+      let err = null;
+      try {
+        entries = fs.readdirSync(p, { withFileTypes: true }).map(function (e) {
+          return { name: e.name, dir: e.isDirectory() };
+        }).sort(function (a, b) {
+          return (Number(b.dir) - Number(a.dir)) || a.name.localeCompare(b.name);
+        });
+        fs.accessSync(p, fs.constants.W_OK);
+        writable = true;
+      } catch (e) { err = String((e && e.message) || e); }
+      json({ path: path.resolve(p), entries: entries, writable: writable, error: err });
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/scan') {
       json(await absScan(url.searchParams.get('refresh') === '1'));
       return;

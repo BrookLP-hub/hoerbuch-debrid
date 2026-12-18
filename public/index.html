@@ -28,6 +28,12 @@
 <button onclick="addJob()">Zur Bibliothek hinzufügen</button>
 <button class="secondary" onclick="scanNow()">Audiobookshelf-Scan</button>
 <div id="jobs"></div>
+<hr>
+<h2>Dateisystem-Test</h2>
+<p class="muted">Zeigt Ordner aus Sicht des Downloader-Dienstes. Damit finden wir einen Pfad, den auch Audiobookshelf wirklich sieht.</p>
+<input id="fspath" value="/srv/hoerbuch" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #3c4043;background:#1b1f23;color:#e8eaed;font:inherit;">
+<button class="secondary" onclick="fsGo()">Ordner &ouml;ffnen</button>
+<div id="fsresult"></div>
 <script>
 var stateNames = {
   queued: 'in Warteschlange',
@@ -86,6 +92,38 @@ async function addJob() {
   if (d.error) { alert(d.error); return; }
   document.getElementById('link').value = '';
   refresh();
+}
+
+var fsresultBound = false;
+async function fsGo(p) {
+  var target = typeof p === 'string' ? p : document.getElementById('fspath').value;
+  var r = await fetch('/api/fs?path=' + encodeURIComponent(target));
+  var d = await r.json();
+  document.getElementById('fspath').value = d.path;
+  var html = '<p class="muted">' + esc(d.path) + (d.writable ? ' &middot; schreibbar' : ' &middot; NICHT schreibbar') + '</p>';
+  if (d.error && (!d.entries || !d.entries.length)) html += '<p class="muted">Fehler: ' + esc(d.error) + '</p>';
+  var dirs = '<p>';
+  var files = '';
+  if (d.entries) {
+    for (var i = 0; i < d.entries.length; i++) {
+      var e = d.entries[i];
+      if (e.dir) {
+        var full = (d.path === '/' ? '' : d.path) + '/' + e.name;
+        dirs += '<button class="secondary" data-p="' + esc(full) + '">' + esc(e.name) + '/</button> ';
+      } else { files += esc(e.name) + ' '; }
+    }
+  }
+  dirs += '</p>';
+  if (files) dirs += '<p class="muted">' + files + '</p>';
+  html += dirs;
+  if (!fsresultBound) {
+    fsresultBound = true;
+    document.getElementById('fsresult').addEventListener('click', function (ev) {
+      var el = ev.target && ev.target.closest ? ev.target.closest('[data-p]') : null;
+      if (el) fsGo(el.getAttribute('data-p'));
+    });
+  }
+  document.getElementById('fsresult').innerHTML = html;
 }
 
 async function scanNow() {
