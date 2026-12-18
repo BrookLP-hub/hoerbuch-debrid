@@ -207,19 +207,21 @@ async function downloadTo(url, target, job, label) {
 }
 
 async function absScan(refresh) {
-  if (!ABS_TOKEN) return { scanned: false, reason: 'kein Audiobookshelf-API-Token gesetzt' };
+  if (!ABS_TOKEN) { log('ABS-Scan uebersprungen: kein Token konfiguriert'); return { scanned: false, reason: 'kein Audiobookshelf-API-Token gesetzt' }; }
   const headers = { 'Authorization': 'Bearer ' + ABS_TOKEN };
   let libs;
   try {
     libs = await httpJson(ABS_URL + '/api/libraries', { headers: headers });
   } catch (err) {
+    log('ABS-Scan gescheitert: ' + err.message);
     return { scanned: false, reason: 'Audiobookshelf nicht erreichbar (' + err.message + ')' };
   }
   const arr = Array.isArray(libs) ? libs : (libs.libraries || []);
   const lib = arr.find(function (l) { return l.mediaType === 'book'; }) || arr[0];
-  if (!lib) return { scanned: false, reason: 'keine Bibliothek gefunden' };
+  if (!lib) { log('ABS-Scan gescheitert: keine Bibliothek gefunden'); return { scanned: false, reason: 'keine Bibliothek gefunden' }; }
   const res = await fetch(ABS_URL + '/api/libraries/' + lib.id + '/scan?refreshAll=' + (refresh ? '1' : '0'), { method: 'POST', headers: headers });
   if (!res.ok) throw new Error('Scan HTTP ' + res.status);
+  log('ABS-Scan fuer Bibliothek "' + lib.name + '" gestartet');
   return { scanned: true, library: lib.name };
 }
 
@@ -241,6 +243,7 @@ function newJob(link) {
   };
   jobs.unshift(job);
   if (jobs.length > 50) jobs.pop();
+  log('Neuer Job ' + job.id + ' (' + job.kind + ')');
   return job;
 }
 
@@ -325,6 +328,7 @@ async function runUrlJob(job) {
   const file = AUDIO_RE.test(name) ? name : (base + '.mp3');
   const target = targetPathFor(file.replace(/\.[^.]+$/, '') || 'download', file);
   await saveResponse(res, target, job, file);
+  log('Job ' + job.id + ': gespeichert ' + target);
   job.state = 'scanning';
   job.detail = 'Audiobookshelf-Scan';
   const scan = await absScan(false);
