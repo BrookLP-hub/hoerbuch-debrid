@@ -1,0 +1,267 @@
+'use strict';
+
+// Xbox-Pusher: spricht mit dem Xbox Device Portal (Dev Mode) ueber dessen
+// REST-API. Legt ROM-Ordner als automatisch entpackendes ZIP in die
+// LocalState-Struktur einer App und installiert Appx-Pakete.
+// Keine Abhaengigkeiten, Node >= 18.
+
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+
+function log(msg) { console.log(new Date().toISOString(), '[xbox]', msg); }
+
+function request(cfg, method, urlPath, options) {
+  return new Promise(function (resolve, reject) {
+    const hp = String(cfg.host || '').split(':');
+    const auth = 'Basic ' + Buffer.from(String(cfg.user || '') + ':' + String(cfg.pass || '')).toString('base64');
+    const opts = {
+      host: hp[0],
+      port: Number(hp[1] || 11443),
+      path: urlPath,
+      method: method,
+      rejectUnauthorized: false,
+      headers: Object.assign({ 'Authorization': auth }, (options && options.headers) || {})
+    };
+    const req = https.request(opts, function (res) {
+      let data = '';
+      res.on('data', function (c) { data += c; });
+      res.on('end', function () {
+        if (res.statusCode >= 400) reject(new Error('Portal HTTP ' + res.statusCode + ': ' + data.slice(0, 200)));
+        else resolve({ status: res.statusCode, body: data });
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(600000, function () { req.destroy(new Error('Timeout beim Xbox-Portal')); });
+    if (options && options.filePath) {
+      if (options.pre) req.write(options.pre);
+      const rs = fs.createReadStream(options.filePath);
+      rs.on('data', function (chunk) { if (!req.write(chunk)) rs.pause(); });
+      req.on('drain', function () { rs.resume(); });
+      rs.on('end', function () {
+        if (options.post) req.write(options.post);
+        req.end();
+      });
+      rs.on('error', reject);
+    } else {
+      if (options && options.body) req.write(options.body);
+      req.end();
+    }
+  });
+}
+
+function enc(v) { return encodeURIComponent(String(v)); }
+
+function sanitizeName(n) {
+  return String(n || 'push').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'push';
+}
+
+async function listApps(cfg) {
+  const r = await request(cfg, 'GET', '/api/app/packagemanager/packages');
+  let parsed = {};
+  try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
+  const raw = parsed.InstalledPackages || parsed.installedPackages || [];
+  const apps = raw.map(function (it) {
+    const full = it.PackageFullName || it.packageFullName || it.FullName || '';
+    const name = it.Name || it.PackageName || (full ? String(full).split('_')[0] : '(unbekannt)');
+    return { name: name, fullName: full };
+  }).filter(function (a) { return a.fullName; });
+  return { apps: apps };
+}
+
+async function listFiles(cfg, pfn, sub) {
+  let p = '/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=' + enc(pfn);
+  if (sub) p += '&path=' + enc(sub);
+  const r = await request(cfg, 'GET', p);
+  let parsed = {};
+  try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
+  return { path: sub || '', items: parsed.Items || parsed.items || [] };
+}
+
+// ---------- minimales ZIP-Archiv (Methode STORE, ohne Kompression) ----------
+
+const CRC_TABLE = (function () {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32Update(crc, buf) {
+  let c = crc >>> 0;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return c >>> 0;
+}
+
+function crc32File(file) {
+  return new Promise(function (resolve, reject) {
+    const rs = fs.createReadStream(file);
+    let crc = 0xffffffff;
+    rs.on('data', function (chunk) { crc = crc32Update(crc, chunk); });
+    rs.on('end', function () { resolve((crc ^ 0xffffffff) >>> 0); });
+    rs.on('error', reject);
+  });
+}
+
+async function collectFiles(dir, prefix) {
+  const out = [];
+  async function walk(d, r) {
+    const entries = await fs.promises.readdir(d, { withFileTypes: true });
+    for (const e of entries) {
+      const full = path.join(d, e.name);
+      const name = r ? r + '/' + e.name : e.name;
+      if (e.isDirectory()) await walk(full, name);
+      else if (e.isFile()) out.push({ full: full, name: name });
+    }
+  }
+  await walk(dir, prefix || '');
+  return out;
+}
+
+async function buildZip(outFile, entries, onFile) {
+  const ws = fs.createWriteStream(outFile);
+  function writeChunk(c) {
+    return new Promise(function (resolve) {
+      if (ws.write(c)) resolve();
+      else ws.once('drain', resolve);
+    });
+  }
+  const central = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f);
+  const dosDate = (((now.getFullYear() - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0x0f) << 5) | (now.getDate() & 0x1f);
+  for (const e of entries) {
+    const stat = await fs.promises.stat(e.full);
+    const nameBuf = Buffer.from(e.name, 'utf8');
+    const crc = await crc32File(e.full);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(0, 6);
+    head.writeUInt16LE(0, 8);
+    head.writeUInt16LE(dosTime, 10);
+    head.writeUInt16LE(dosDate, 12);
+    head.writeUInt32LE(crc, 14);
+    head.writeUInt32LE(stat.size, 18);
+    head.writeUInt32LE(stat.size, 22);
+    head.writeUInt16LE(nameBuf.length, 26);
+    head.writeUInt16LE(0, 28);
+    const localOffset = offset;
+    await writeChunk(head);
+    await writeChunk(nameBuf);
+    offset += 30 + nameBuf.length;
+    await new Promise(function (resolve, reject) {
+      const rs = fs.createReadStream(e.full);
+      rs.on('data', function (chunk) {
+        if (!ws.write(chunk)) {
+          rs.pause();
+          ws.once('drain', function () { rs.resume(); });
+        }
+      });
+      rs.on('end', resolve);
+      rs.on('error', reject);
+    });
+    offset += stat.size;
+    central.push({ nameBuf: nameBuf, crc: crc, size: stat.size, offset: localOffset });
+    if (onFile) onFile(e.name);
+  }
+  const centralStart = offset;
+  for (const c of central) {
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(0, 8);
+    cd.writeUInt16LE(0, 10);
+    cd.writeUInt16LE(dosTime, 12);
+    cd.writeUInt16LE(dosDate, 14);
+    cd.writeUInt32LE(c.crc, 16);
+    cd.writeUInt32LE(c.size, 20);
+    cd.writeUInt32LE(c.size, 24);
+    cd.writeUInt16LE(c.nameBuf.length, 28);
+    cd.writeUInt16LE(0, 30);
+    cd.writeUInt16LE(0, 32);
+    cd.writeUInt16LE(0, 34);
+    cd.writeUInt16LE(0, 36);
+    cd.writeUInt32LE(0, 38);
+    cd.writeUInt32LE(c.offset, 42);
+    await writeChunk(cd);
+    await writeChunk(c.nameBuf);
+    offset += 46 + c.nameBuf.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(0, 4);
+  end.writeUInt16LE(0, 6);
+  end.writeUInt16LE(central.length, 8);
+  end.writeUInt16LE(central.length, 10);
+  end.writeUInt32LE(offset - centralStart, 12);
+  end.writeUInt32LE(centralStart, 16);
+  end.writeUInt16LE(0, 20);
+  await writeChunk(end);
+  await new Promise(function (resolve) { ws.end(resolve); });
+}
+
+async function uploadFile(cfg, pfn, dest, fileName, filePath, extract) {
+  const boundary = 'xboxpush' + Date.now();
+  const pre = Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileName + '"; filename="' + fileName + '"\r\nContent-Type: application/octet-stream\r\n\r\n');
+  const post = Buffer.from('\r\n--' + boundary + '--\r\n');
+  const size = fs.statSync(filePath).size;
+  let p = '/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=' + enc(pfn) + '&extract=' + (extract ? 'true' : 'false');
+  if (dest) p += '&path=' + enc(dest);
+  return await request(cfg, 'POST', p, {
+    filePath: filePath,
+    pre: pre,
+    post: post,
+    headers: {
+      'Content-Type': 'multipart/form-data; boundary=' + boundary,
+      'Content-Length': String(pre.length + size + post.length)
+    }
+  });
+}
+
+async function installAppx(cfg, filePath) {
+  const fileName = path.basename(filePath);
+  const r = await request(cfg, 'POST', '/api/app/packagemanager/package?package=' + enc(fileName), {
+    filePath: filePath,
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(fs.statSync(filePath).size)
+    }
+  });
+  log('Appx installiert: ' + fileName);
+  return { ok: true, message: fileName + ' installiert. Antwort: ' + String(r.body).slice(0, 120) };
+}
+
+async function pushPath(cfg, source, pfn, dest) {
+  const st = fs.statSync(source);
+  const t0 = Date.now();
+  if (st.isFile()) {
+    await uploadFile(cfg, pfn, dest, path.basename(source), source, false);
+    return { ok: true, message: 'Datei ' + path.basename(source) + ' uebertragen (' + Math.round(st.size / 1048576) + ' MiB, ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)' };
+  }
+  const folderName = sanitizeName(path.basename(source));
+  const entries = await collectFiles(source, folderName);
+  if (!entries.length) throw new Error('Ordner ist leer: ' + source);
+  let total = 0;
+  for (const e of entries) total += (await fs.promises.stat(e.full)).size;
+  const temp = path.join(__dirname, '.push-' + Date.now() + '.zip');
+  await buildZip(temp, entries);
+  const zipName = folderName + '.zip';
+  try {
+    await uploadFile(cfg, pfn, dest, zipName, temp, true);
+  } finally {
+    try { fs.unlinkSync(temp); } catch (e) {}
+  }
+  log('Push: ' + entries.length + ' Dateien nach ' + (dest || 'LocalState') + ' von ' + pfn);
+  return {
+    ok: true,
+    message: entries.length + ' Dateien (' + Math.round(total / 1048576) + ' MiB) als ' + zipName + ' uebertragen (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s). Die Xbox entpackt jetzt, danach liegt dort der Ordner "' + folderName + '".'
+  };
+}
+
+module.exports = { listApps: listApps, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx };

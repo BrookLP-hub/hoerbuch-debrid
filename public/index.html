@@ -42,8 +42,23 @@
 <input id="set_tgChatId" class="cfg" placeholder="Deine Telegram-User-ID (Chat-ID)">
 <input id="set_xboxMac" class="cfg" placeholder="Xbox MAC-Adresse, z.B. AA:BB:CC:DD:EE:FF">
 <input id="set_xboxBroadcast" class="cfg" placeholder="Broadcast-Adresse (Standard 192.168.1.255)">
+<input id="set_xboxHost" class="cfg" placeholder="Xbox Device Portal Host (z.B. 192.168.1.104:11443)">
+<input id="set_xboxUser" class="cfg" placeholder="Xbox Portal Benutzername">
+<input id="set_xboxPass" class="cfg" type="password" placeholder="Xbox Portal Passwort">
+<input id="set_romDir" class="cfg" placeholder="ROM-Ordner auf dem Homedroid (z.B. /storage/emulated/0/Roms)">
 <button onclick="saveSettings()">Speichern &amp; Dienst neu starten</button>
 <div id="setresult"></div>
+<hr>
+<h2>Xbox-Pusher</h2>
+<p class="muted">Schiebt ROM-Ordner aus dem ROM-Ordner als automatisch entpackendes Archiv auf die Xbox (Dev Mode Device Portal) und installiert Appx-Pakete. Zugangsdaten oben unter Einstellungen.</p>
+<button class="secondary" onclick="xboxApps()">Apps laden</button>
+<select id="xbox_pkg" class="cfg"><option value="">erst Apps laden</option></select>
+<input id="xbox_dest" class="cfg" placeholder="Ziel-Unterordner in LocalState (leer = Root)">
+<select id="xbox_src" class="cfg"><option value="">erst Quelle aktualisieren</option></select>
+<button class="secondary" onclick="xboxSrc()">Quelle aktualisieren</button>
+<button onclick="xboxPush()">Ordner/Datei pushen</button>
+<button class="secondary" onclick="xboxInstall()">Ausgew&auml;hlte Appx installieren</button>
+<div id="xboxresult"></div>
 <script>
 var stateNames = {
   queued: 'in Warteschlange',
@@ -149,6 +164,10 @@ async function loadSettings() {
     document.getElementById('set_tgChatId').value = d.tgChatId || '';
     document.getElementById('set_xboxMac').value = d.xboxMac || '';
     document.getElementById('set_xboxBroadcast').value = d.xboxBroadcast || '';
+    document.getElementById('set_xboxHost').value = d.xboxHost || '';
+    document.getElementById('set_romDir').value = d.romDir || '';
+    document.getElementById('set_xboxUser').placeholder = d.xboxUserSet ? 'Xbox Portal Benutzername (gesetzt)' : 'Xbox Portal Benutzername';
+    document.getElementById('set_xboxPass').placeholder = d.xboxPassSet ? 'Xbox Portal Passwort (gesetzt)' : 'Xbox Portal Passwort';
   } catch (e) {}
 }
 
@@ -160,10 +179,79 @@ async function saveSettings() {
   };
   var tok = document.getElementById('set_tgToken').value.trim();
   if (tok) payload.tgToken = tok;
+  var xu = document.getElementById('set_xboxUser').value.trim();
+  if (xu) payload.xboxUser = xu;
+  var xp = document.getElementById('set_xboxPass').value.trim();
+  if (xp) payload.xboxPass = xp;
+  payload.xboxHost = document.getElementById('set_xboxHost').value.trim();
+  payload.romDir = document.getElementById('set_romDir').value.trim();
   var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   var d = await r.json();
   document.getElementById('setresult').innerHTML = '<p class="muted">' + esc(d.error || d.note || 'OK') + '</p>';
   document.getElementById('set_tgToken').value = '';
+  document.getElementById('set_xboxPass').value = '';
+}
+
+function setXboxResult(t) { document.getElementById('xboxresult').innerHTML = '<p class="muted">' + esc(t) + '</p>'; }
+
+async function xboxApps() {
+  setXboxResult('Lade Apps...');
+  try {
+    var r = await fetch('/api/xbox/apps');
+    var d = await r.json();
+    if (d.error) return setXboxResult('Fehler: ' + d.error);
+    var opts = '';
+    for (var i = 0; i < d.apps.length; i++) {
+      opts += '<option value="' + esc(d.apps[i].fullName) + '">' + esc(d.apps[i].name) + '</option>';
+    }
+    document.getElementById('xbox_pkg').innerHTML = opts || '<option value="">(keine Apps)</option>';
+    setXboxResult(d.apps.length + ' Apps gefunden.');
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxSrc() {
+  setXboxResult('Lade Quelle...');
+  try {
+    var rs = await fetch('/api/settings');
+    var st = await rs.json();
+    var base = st.romDir || '/storage/emulated/0/Roms';
+    var r = await fetch('/api/fs?path=' + encodeURIComponent(base));
+    var d = await r.json();
+    if (d.error && (!d.entries || !d.entries.length)) return setXboxResult('ROM-Ordner nicht lesbar: ' + esc(d.error) + ' - Ordner anlegen/pruefen (Einstellungen)');
+    var opts = '';
+    for (var i = 0; i < (d.entries || []).length; i++) {
+      var e = d.entries[i];
+      opts += '<option value="' + esc((d.path === '/' ? '' : d.path) + '/' + e.name) + '">' + esc(e.name) + (e.dir ? '/' : '') + '</option>';
+    }
+    document.getElementById('xbox_src').innerHTML = opts || '<option value="">(ROM-Ordner ist leer)</option>';
+    setXboxResult((d.entries || []).length + ' Eintraege in ' + esc(d.path));
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxPush() {
+  var src = document.getElementById('xbox_src').value;
+  var pkg = document.getElementById('xbox_pkg').value;
+  var dest = document.getElementById('xbox_dest').value.trim();
+  if (!src || !pkg) return setXboxResult('Erst Apps und Quelle laden/waehlen.');
+  setXboxResult('Pushe... (bei groesseren Ordnern dauert das einen Moment)');
+  try {
+    var r = await fetch('/api/xbox/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src, package: pkg, path: dest }) });
+    var d = await r.json();
+    if (d.error) return setXboxResult('Fehler: ' + d.error);
+    setXboxResult('Fertig: ' + d.message);
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxInstall() {
+  var src = document.getElementById('xbox_src').value;
+  if (!src) return setXboxResult('Erst Quelle laden und Appx waehlen.');
+  setXboxResult('Installiere Appx...');
+  try {
+    var r = await fetch('/api/xbox/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src }) });
+    var d = await r.json();
+    if (d.error) return setXboxResult('Fehler: ' + d.error);
+    setXboxResult(d.message);
+  } catch (e) { setXboxResult('Fehler: ' + e); }
 }
 
 refresh();

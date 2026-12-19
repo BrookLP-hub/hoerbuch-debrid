@@ -38,6 +38,13 @@ const BOT_CFG = {
   xboxBroadcast: String(process.env.XBOX_BROADCAST || config.xboxBroadcast || '192.168.1.255').trim() || '192.168.1.255'
 };
 
+const XBOX_CFG = {
+  host: String(process.env.XBOX_HOST || config.xboxHost || '').trim(),
+  user: String(process.env.XBOX_USER || config.xboxUser || '').trim(),
+  pass: String(process.env.XBOX_PASS || config.xboxPass || ''),
+  romDir: String(process.env.XBOX_ROM_DIR || config.romDir || '/storage/emulated/0/Roms').trim()
+};
+
 const AUDIO_RE = /\.(mp3|m4b|m4a|flac|ogg|opus|aac|wav)$/i;
 const UA = 'hoerbuch-debrid/1.0';
 
@@ -432,6 +439,35 @@ const server = http.createServer(async function (req, res) {
       json({ path: path.resolve(p), entries: entries, writable: writable, error: err });
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/xbox/apps') {
+      if (!XBOX_CFG.host || !XBOX_CFG.user) return json({ error: 'Xbox nicht konfiguriert (Host, Benutzer, Passwort unter Einstellungen)' }, 400);
+      try { json(await xboxApi.listApps(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/xbox/files') {
+      try { json(await xboxApi.listFiles(XBOX_CFG, url.searchParams.get('package') || '', url.searchParams.get('path') || '')); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/xbox/push') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      const source = String((data && data.source) || '').trim();
+      const pfn = String((data && data.package) || '').trim();
+      const dest = String((data && data.path) || '').trim();
+      if (!source || !pfn) return json({ error: 'Quelle und Ziel-Paket fehlen' }, 400);
+      try { json(await xboxApi.pushPath(XBOX_CFG, source, pfn, dest)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/xbox/install') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      const source = String((data && data.source) || '').trim();
+      if (!source) return json({ error: 'Quelldatei fehlt' }, 400);
+      try { json(await xboxApi.installAppx(XBOX_CFG, source)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/settings') {
       json({
         provider: PROVIDER,
@@ -441,7 +477,11 @@ const server = http.createServer(async function (req, res) {
         tgTokenSet: Boolean(BOT_CFG.token),
         tgChatId: BOT_CFG.chatId,
         xboxMac: BOT_CFG.xboxMac,
-        xboxBroadcast: BOT_CFG.xboxBroadcast
+        xboxBroadcast: BOT_CFG.xboxBroadcast,
+        xboxHost: XBOX_CFG.host,
+        romDir: XBOX_CFG.romDir,
+        xboxUserSet: Boolean(XBOX_CFG.user),
+        xboxPassSet: Boolean(XBOX_CFG.pass)
       });
       return;
     }
@@ -449,7 +489,7 @@ const server = http.createServer(async function (req, res) {
       const body = await readBody(req);
       let data;
       try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
-      const map = { tgToken: 'tgToken', tgChatId: 'tgChatId', xboxMac: 'xboxMac', xboxBroadcast: 'xboxBroadcast' };
+      const map = { tgToken: 'tgToken', tgChatId: 'tgChatId', xboxMac: 'xboxMac', xboxBroadcast: 'xboxBroadcast', xboxHost: 'xboxHost', xboxUser: 'xboxUser', xboxPass: 'xboxPass', romDir: 'romDir' };
       let cfg = {};
       try { cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch (err) {}
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) cfg = {};
@@ -478,6 +518,8 @@ const server = http.createServer(async function (req, res) {
     json({ error: String((err && err.message) || err) }, 500);
   }
 });
+
+const xboxApi = require('./xbox');
 
 // ---------------- Telegram-Bot ----------------
 try {
