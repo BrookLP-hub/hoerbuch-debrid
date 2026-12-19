@@ -468,7 +468,7 @@ const server = http.createServer(async function (req, res) {
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/xbox/apps') {
-      if (!XBOX_CFG.host || !XBOX_CFG.user) return json({ error: 'Xbox nicht konfiguriert (Host, Benutzer, Passwort unter Einstellungen)' }, 400);
+      if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
       try { json(await xboxApi.listApps(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
       return;
     }

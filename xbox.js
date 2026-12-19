@@ -11,17 +11,20 @@ const path = require('path');
 
 function log(msg) { console.log(new Date().toISOString(), '[xbox]', msg); }
 
-function request(cfg, method, urlPath, options) {
+function requestRaw(cfg, method, urlPath, options, withAuth) {
   return new Promise(function (resolve, reject) {
     const hp = String(cfg.host || '').split(':');
-    const auth = 'Basic ' + Buffer.from(String(cfg.user || '') + ':' + String(cfg.pass || '')).toString('base64');
+    const baseHeaders = {};
+    if (withAuth && cfg.user) {
+      baseHeaders['Authorization'] = 'Basic ' + Buffer.from(String(cfg.user) + ':' + String(cfg.pass || '')).toString('base64');
+    }
     const opts = {
       host: hp[0],
       port: Number(hp[1] || 11443),
       path: urlPath,
       method: method,
       rejectUnauthorized: false,
-      headers: Object.assign({ 'Authorization': auth }, (options && options.headers) || {})
+      headers: Object.assign(baseHeaders, (options && options.headers) || {})
     };
     const req = https.request(opts, function (res) {
       let data = '';
@@ -54,6 +57,19 @@ function enc(v) { return encodeURIComponent(String(v)); }
 
 function sanitizeName(n) {
   return String(n || 'push').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'push';
+}
+
+async function request(cfg, method, urlPath, options) {
+  try {
+    return await requestRaw(cfg, method, urlPath, options, true);
+  } catch (err) {
+    const m = /HTTP 40[13]/.exec(String((err && err.message) || ''));
+    if (cfg.user && m) {
+      log('Auth abgelehnt, wiederhole ohne Zugangsdaten');
+      return await requestRaw(cfg, method, urlPath, options, false);
+    }
+    throw err;
+  }
 }
 
 async function listApps(cfg) {
