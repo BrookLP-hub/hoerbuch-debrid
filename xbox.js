@@ -71,7 +71,7 @@ function requestRaw(cfg, method, urlPath, options, withAuth) {
 function enc(v) { return encodeURIComponent(String(v)); }
 
 function normalizeDest(dest, forBrowse) {
-  let d = String(dest || '').trim().replace(/\\/+/g, '/');
+  let d = String(dest || '').trim().replace(/\/+/g, '/');
   if (forBrowse && d === '') return '/LocalState';
   if (d === '/') return '/';
   if (d && d.charAt(0) !== '/') d = '/' + d;
