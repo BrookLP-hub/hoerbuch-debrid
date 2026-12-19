@@ -70,6 +70,15 @@ function requestRaw(cfg, method, urlPath, options, withAuth) {
 
 function enc(v) { return encodeURIComponent(String(v)); }
 
+function normalizeDest(dest, forBrowse) {
+  let d = String(dest || '').trim().replace(/\\/+/g, '/');
+  if (forBrowse && d === '') return '/LocalState';
+  if (d === '/') return '/';
+  if (d && d.charAt(0) !== '/') d = '/' + d;
+  if (d.indexOf('/LocalState') !== 0) d = '/LocalState' + d;
+  return d;
+}
+
 function sanitizeName(n) {
   return String(n || 'push').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'push';
 }
@@ -101,8 +110,7 @@ async function listApps(cfg) {
 }
 
 async function listFiles(cfg, pfn, sub) {
-  let sub2 = String(sub || '').trim();
-  if (sub2 && sub2.charAt(0) !== '/') sub2 = '/' + sub2;
+  let sub2 = normalizeDest(sub, true);
   let p = '/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=' + enc(pfn);
   if (sub2) p += '&path=' + enc(sub2);
   const r = await request(cfg, 'GET', p);
@@ -246,8 +254,7 @@ async function uploadFile(cfg, pfn, dest, fileName, filePath, extract) {
   const pre = Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileName + '"; filename="' + fileName + '"\r\nContent-Type: application/octet-stream\r\n\r\n');
   const post = Buffer.from('\r\n--' + boundary + '--\r\n');
   const size = fs.statSync(filePath).size;
-  let dest2 = String(dest || '').trim();
-  if (dest2 && dest2.charAt(0) !== '/') dest2 = '/' + dest2;
+  let dest2 = normalizeDest(dest, false);
   let p = '/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=' + enc(pfn) + '&extract=' + (extract ? 'true' : 'false');
   if (dest2) p += '&path=' + enc(dest2);
   return await request(cfg, 'POST', p, {

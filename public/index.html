@@ -53,12 +53,12 @@
 <p class="muted">Schiebt ROM-Ordner aus dem ROM-Ordner als automatisch entpackendes Archiv auf die Xbox (Dev Mode Device Portal) und installiert Appx-Pakete. Zugangsdaten oben unter Einstellungen.</p>
 <button class="secondary" onclick="xboxApps()">Apps laden</button>
 <select id="xbox_pkg" class="cfg"><option value="">erst Apps laden</option></select>
-<input id="xbox_dest" class="cfg" placeholder="Ziel-Unterordner in LocalState (leer = Root)">
+<input id="xbox_dest" class="cfg" placeholder="Ziel-Unterordner in LocalState (leer = LocalState-Root), z.B. Games">
 <select id="xbox_src" class="cfg"><option value="">erst Quelle aktualisieren</option></select>
 <button class="secondary" onclick="xboxSrc()">Quelle aktualisieren</button>
 <button onclick="xboxPush()">Ordner/Datei pushen</button>
 <button class="secondary" onclick="xboxInstall()">Ausgew&auml;hlte Appx installieren</button>
-<input id="xbox_path" class="cfg" placeholder="Unterordner zum Durchsuchen (leer = LocalState-Root), z.B. /Games">
+<input id="xbox_path" class="cfg" placeholder="Unterordner zum Durchsuchen (leer = LocalState-Root, / = Paket-Root)">
 <button class="secondary" onclick="xboxBrowse()">LocalState durchsuchen</button>
 <div id="xboxresult"></div>
 <hr>
