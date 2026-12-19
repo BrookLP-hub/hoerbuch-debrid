@@ -281,15 +281,26 @@ async function installAppx(cfg, filePath) {
   return { ok: true, message: fileName + ' installiert. Antwort: ' + String(r.body).slice(0, 120) };
 }
 
-async function pushPath(cfg, source, pfn, dest) {
+async function pushPath(cfg, source, pfn, dest, makePath) {
   const st = fs.statSync(source);
   const t0 = Date.now();
   if (st.isFile()) {
+    if (makePath) throw new Error('Ordnerstruktur anlegen funktioniert nur mit einem Ordner als Quelle');
     await uploadFile(cfg, pfn, dest, path.basename(source), source, false);
     return { ok: true, message: 'Datei ' + path.basename(source) + ' uebertragen (' + Math.round(st.size / 1048576) + ' MiB, ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)' };
   }
   const folderName = sanitizeName(path.basename(source));
-  const entries = await collectFiles(source, folderName);
+  let entries;
+  let uploadDest = dest;
+  if (makePath) {
+    const destRel = normalizeDest(dest, false).substring('/LocalState'.length).replace(/^\/+/, '');
+    const prefix = (destRel ? destRel + '/' : '') + folderName;
+    entries = await collectFiles(source, prefix);
+    uploadDest = '';
+    log('Ordnerstruktur im ZIP angelegt: ' + prefix);
+  } else {
+    entries = await collectFiles(source, folderName);
+  }
   if (!entries.length) throw new Error('Ordner ist leer: ' + source);
   let total = 0;
   for (const e of entries) total += (await fs.promises.stat(e.full)).size;
@@ -297,14 +308,14 @@ async function pushPath(cfg, source, pfn, dest) {
   await buildZip(temp, entries);
   const zipName = folderName + '.zip';
   try {
-    await uploadFile(cfg, pfn, dest, zipName, temp, true);
+    await uploadFile(cfg, pfn, uploadDest, zipName, temp, true);
   } finally {
     try { fs.unlinkSync(temp); } catch (e) {}
   }
   log('Push: ' + entries.length + ' Dateien nach ' + (dest || 'LocalState') + ' von ' + pfn);
   return {
     ok: true,
-    message: entries.length + ' Dateien (' + Math.round(total / 1048576) + ' MiB) als ' + zipName + ' uebertragen (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s). Die Xbox entpackt jetzt, danach liegt dort der Ordner "' + folderName + '".'
+    message: entries.length + ' Dateien (' + Math.round(total / 1048576) + ' MiB) als ' + zipName + ' uebertragen (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s). Die Xbox entpackt jetzt' + (makePath ? ' und legt die Ziel-Ordnerstruktur im LocalState neu an.' : ', Ordnername dort: ' + folderName + '.')
   };
 }
 

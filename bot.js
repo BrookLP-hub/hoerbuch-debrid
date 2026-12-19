@@ -109,11 +109,12 @@ module.exports = function start(ctx) {
           const res2 = await fetch('https://api.telegram.org/file/bot' + TG_TOKEN + '/' + gf.result.file_path);
           if (!res2.ok) throw new Error('Download HTTP ' + res2.status);
           const buf = Buffer.from(await res2.arrayBuffer());
-          const dir = ctx.romDir || '/storage/emulated/0/Roms';
+          const sub = require('./systems').romFolderFor(safe);
+          const dir = path.join(ctx.romDir || '/storage/emulated/0/Roms', sub || '');
           fs.mkdirSync(dir, { recursive: true });
           fs.writeFileSync(path.join(dir, safe), buf);
           log2('Datei empfangen: ' + dir + '/' + safe + ' (' + buf.length + ' Bytes)');
-          await send(chatId, 'Gespeichert: ' + dir + '/' + safe + '\nJetzt in der Web-UI (Xbox-Pusher) auf die Konsole schieben oder direkt nutzen.');
+          await send(chatId, 'Gespeichert: ' + dir + '/' + safe + (sub ? ' (auto-sortiert nach ' + sub + ')' : '') + '\nJetzt in der Web-UI (Xbox-Pusher) auf die Konsole schieben.');
         } catch (e2) {
           await send(chatId, 'Fehler beim Speichern: ' + ((e2 && e2.message) || e2) + '\nHinweis: Telegram-Bots koennen Dateien bis 20 MiB laden. Groessere Dateien bitte ueber die Web-UI hochladen.');
         }

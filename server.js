@@ -453,8 +453,10 @@ const server = http.createServer(async function (req, res) {
     }
     if (req.method === 'POST' && url.pathname === '/api/upload') {
       const name = path.basename(String(url.searchParams.get('name') || 'upload.bin')).replace(/[^A-Za-z0-9._ -]+/g, '_');
-      fs.mkdirSync(XBOX_CFG.romDir, { recursive: true });
-      const target = path.join(XBOX_CFG.romDir, name);
+      const sub = require('./systems').romFolderFor(name);
+      const dir = path.join(XBOX_CFG.romDir, sub || '');
+      fs.mkdirSync(dir, { recursive: true });
+      const target = path.join(dir, name);
       await new Promise(function (resolve, reject) {
         const ws = fs.createWriteStream(target);
         req.on('error', reject);
@@ -464,7 +466,7 @@ const server = http.createServer(async function (req, res) {
       });
       const size = fs.statSync(target).size;
       log('Upload empfangen: ' + target + ' (' + size + ' Bytes)');
-      json({ ok: true, message: 'Gespeichert als ' + name + ' (' + Math.round(size / 1048576) + ' MiB) in ' + XBOX_CFG.romDir });
+      json({ ok: true, message: 'Gespeichert als ' + name + ' (' + Math.round(size / 1048576) + ' MiB) in ' + (sub ? XBOX_CFG.romDir + '/' + sub : XBOX_CFG.romDir) });
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/xbox/apps') {
@@ -483,8 +485,9 @@ const server = http.createServer(async function (req, res) {
       const source = String((data && data.source) || '').trim();
       const pfn = String((data && data.package) || '').trim();
       const dest = String((data && data.path) || '').trim();
+      const makePath = Boolean(data && data.makePath);
       if (!source || !pfn) return json({ error: 'Quelle und Ziel-Paket fehlen' }, 400);
-      try { json(await xboxApi.pushPath(XBOX_CFG, source, pfn, dest)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
+      try { json(await xboxApi.pushPath(XBOX_CFG, source, pfn, dest, makePath)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/xbox/install') {
