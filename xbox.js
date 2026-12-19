@@ -286,7 +286,9 @@ async function pushPath(cfg, source, pfn, dest, makePath) {
   const t0 = Date.now();
   if (st.isFile()) {
     if (makePath) throw new Error('Ordnerstruktur anlegen funktioniert nur mit einem Ordner als Quelle');
-    await uploadFile(cfg, pfn, dest, path.basename(source), source, false);
+    const isZip = /\.zip$/i.test(path.basename(source));
+    await uploadFile(cfg, pfn, dest, path.basename(source), source, isZip);
+    if (isZip) log('ZIP mit Auto-Entpacken gepusht: ' + path.basename(source));
     return { ok: true, message: 'Datei ' + path.basename(source) + ' uebertragen (' + Math.round(st.size / 1048576) + ' MiB, ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)' };
   }
   const folderName = sanitizeName(path.basename(source));
