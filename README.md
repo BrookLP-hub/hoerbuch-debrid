@@ -52,6 +52,19 @@ Standard genutzt, wenn er existiert (HD_OUTPUT_DIR/config.json ueberschreiben ih
     GET  /api/status                                Jobs und Konfiguration
     POST /api/scan?refresh=1                        Bibliotheks-Scan anstoßen
 
+## Telegram-Bot (optional)
+
+Mit TG_TOKEN laeuft ein Bot direkt im Dienst (kein zweites Deployment):
+
+    TG_TOKEN       Token von @BotFather
+    TG_CHAT_ID     deine Telegram-User-ID (nur du darfst den Bot nutzen)
+    XBOX_MAC       MAC-Adresse der Xbox fuer /xbox (Wake-on-LAN)
+    XBOX_BROADCAST optional, Standard 192.168.1.255
+
+Der Bot nimmt Magnet-/Download-Links als Nachricht entgegen, meldet fertige
+Jobs per Push und kennt /status, /scan, /xbox, /id und /help. Die Xbox muss
+fuer Wake-on-LAN im Sofort-einschalten-Modus sein.
+
 ## Sicherheit
 
 config.json enthält Geheimnisse und ist per .gitignore ausgeschlossen. Die

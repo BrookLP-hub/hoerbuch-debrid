@@ -229,6 +229,7 @@ async function absScan(refresh) {
 
 const jobs = [];
 let seq = 0;
+let botApi = null;
 
 function newJob(link) {
   seq += 1;
@@ -355,6 +356,7 @@ function work() {
         job.error = String((err && err.message) || err);
         log('Job ' + job.id + ' fehlgeschlagen: ' + job.error);
       }
+      if (botApi && botApi.notifyJob) botApi.notifyJob(job);
     }
     working = false;
   })().catch(function (err) { working = false; log('Worker-Fehler: ' + err); });
@@ -432,6 +434,19 @@ const server = http.createServer(async function (req, res) {
     json({ error: String((err && err.message) || err) }, 500);
   }
 });
+
+// ---------------- Telegram-Bot ----------------
+try {
+  botApi = require('./bot')({
+    addJob: newJob,
+    kick: work,
+    absScan: absScan,
+    jobs: jobs,
+    info: { provider: PROVIDER, outputDir: OUTPUT_DIR }
+  });
+} catch (err) {
+  log('Telegram-Bot konnte nicht gestartet werden: ' + ((err && err.message) || err));
+}
 
 server.listen(PORT, function () {
   log('hoerbuch-debrid läuft auf Port ' + PORT + ' (Anbieter: ' + PROVIDER + ', Ziel: ' + OUTPUT_DIR + ')');
