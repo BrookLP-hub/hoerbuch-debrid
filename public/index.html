@@ -69,6 +69,10 @@
 <input id="xbox_folder" class="cfg" placeholder="Bekannter Ordner (Standard: LocalAppData), z.B. Pictures">
 <button class="secondary" onclick="xboxFolders()">Verf&uuml;gbare Ordnerorte laden</button>
 <button class="secondary" onclick="xboxDelete()">Pfad l&ouml;schen (rekursiv, Pfad aus Durchsuchen-Feld)</button>
+<button onclick="xboxLaunch()">App starten</button>
+<button class="secondary" onclick="xboxKill()">App beenden</button>
+<button class="secondary" onclick="xboxShot()">Screenshot vom TV</button>
+<img id="xbox_shot" style="max-width:100%;border-radius:8px;display:none;margin-top:8px;">
 <div id="xboxresult"></div>
 <hr>
 <h2>Dateien auf den Homedroid</h2>
@@ -211,6 +215,8 @@ async function saveSettings() {
 
 function setXboxResult(t) { document.getElementById('xboxresult').innerHTML = '<p class="muted">' + esc(t) + '</p>'; }
 
+var XBOX_FAMILY = {};
+
 async function xboxApps() {
   setXboxResult('Lade Apps...');
   try {
@@ -219,6 +225,7 @@ async function xboxApps() {
     if (d.error) return setXboxResult('Fehler: ' + d.error);
     var opts = '';
     for (var i = 0; i < d.apps.length; i++) {
+      XBOX_FAMILY[d.apps[i].fullName] = d.apps[i].familyName || '';
       opts += '<option value="' + esc(d.apps[i].fullName) + '">' + esc(d.apps[i].name) + '</option>';
     }
     document.getElementById('xbox_pkg').innerHTML = opts || '<option value="">(keine Apps)</option>';
@@ -267,6 +274,36 @@ async function xboxDelete() {
     if (d.error) return setXboxResult('Fehler: ' + d.error);
     setXboxResult(d.message);
   } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxLaunch() {
+  var pkg = document.getElementById('xbox_pkg').value;
+  if (!pkg) return setXboxResult('Erst Apps laden und Paket waehlen.');
+  setXboxResult('Starte ' + pkg + '...');
+  try {
+    var r = await fetch('/api/xbox/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, family: XBOX_FAMILY[pkg] || '' }) });
+    var d = await r.json();
+    setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxKill() {
+  var pkg = document.getElementById('xbox_pkg').value;
+  if (!pkg) return setXboxResult('Erst Apps laden und Paket waehlen.');
+  try {
+    var r = await fetch('/api/xbox/kill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
+    var d = await r.json();
+    setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxShot() {
+  setXboxResult('Hole TV-Screenshot...');
+  var img = document.getElementById('xbox_shot');
+  img.style.display = 'block';
+  img.src = '/api/xbox/screenshot?ts=' + Date.now();
+  img.onload = function () { setXboxResult('Screenshot aktualisiert. Bei Fehlern erneut probieren.'); };
+  img.onerror = function () { setXboxResult('Screenshot fehlgeschlagen.'); };
 }
 
 async function xboxPush() {

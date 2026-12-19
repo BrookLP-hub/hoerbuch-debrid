@@ -480,6 +480,39 @@ const server = http.createServer(async function (req, res) {
       try { json(await xboxApi.deleteTree(XBOX_CFG, folder, pfn, sub)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/api/xbox/launch') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      const pfn = String((data && data.package) || '').trim();
+      const family = String((data && data.family) || '').trim();
+      if (!pfn) return json({ error: 'Paket fehlt' }, 400);
+      try { json(await xboxApi.launchApp(XBOX_CFG, family, pfn)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/xbox/kill') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      const pfn = String((data && data.package) || '').trim();
+      if (!pfn) return json({ error: 'Paket fehlt' }, 400);
+      try { json(await xboxApi.killApp(XBOX_CFG, pfn)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/xbox/ps') {
+      try { json(await xboxApi.runningApps(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/xbox/screenshot') {
+      try {
+        const shotFile = await xboxApi.screenshot(XBOX_CFG, path.join(__dirname, '.shot-' + Date.now() + '.png'));
+        const data = fs.readFileSync(shotFile);
+        try { fs.unlinkSync(shotFile); } catch (e) {}
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+        res.end(data);
+      } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/xbox/knownfolders') {
       if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
       try { json(await xboxApi.listKnownFolders(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
@@ -519,7 +552,7 @@ const server = http.createServer(async function (req, res) {
         for (const s of sib) {
           const full = path.join(path.dirname(source), s);
           if (full === source) continue;
-          if (/^Microsoft\..+\.(appx|appxbundle)$/i.test(s)) files.push(full);
+          if (/^Microsoft\..+\.(appx|appxbundle)$/i.test(s) || /\.cer$/i.test(s)) files.push(full);
         }
       } catch (err) {}
       try { json(await xboxApi.installAppx(XBOX_CFG, files)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }

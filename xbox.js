@@ -126,7 +126,8 @@ async function listApps(cfg) {
   const apps = raw.map(function (it) {
     const full = it.PackageFullName || it.packageFullName || it.FullName || '';
     const name = it.Name || it.PackageName || (full ? String(full).split('_')[0] : '(unbekannt)');
-    return { name: name, fullName: full };
+    const family = it.PackageFamilyName || it.packageFamilyName || '';
+    return { name: name, fullName: full, familyName: family };
   }).filter(function (a) { return a.fullName; });
   return { apps: apps };
 }
@@ -376,8 +377,84 @@ async function installAppx(cfg, filePaths) {
       'Content-Length': String(total)
     }
   });
-  log('Appx installiert: ' + list.map(function (p) { return path.basename(p); }).join(', '));
-  return { ok: true, message: main + ' installiert' + (list.length > 1 ? ' (' + (list.length - 1) + ' Abhaengigkeit(en) mitgeschickt)' : '') + '. Antwort: ' + String(r.body).slice(0, 120) };
+  log('Appx-Upload abgeschlossen: ' + list.map(function (p) { return path.basename(p); }).join(', '));
+  let state = null;
+  for (let i = 0; i < 20; i++) {
+    await new Promise(function (resolve) { setTimeout(resolve, 3000); });
+    try { state = await installState(cfg); } catch (e) { break; }
+    const sc = (state && (state.Code !== undefined ? state.Code : state.code));
+    log('Install-State: ' + JSON.stringify(state).slice(0, 160));
+    if (sc === 0 || sc === 80 || (typeof sc === 'number' && sc < 0) || sc === undefined) break;
+  }
+  const sc = (state && (state.Code !== undefined ? state.Code : state.code));
+  if (sc === 0) return { ok: true, message: main + ' installiert (State Code 0)' };
+  return { ok: false, message: main + ' hochgeladen. Installationsstatus: ' + JSON.stringify(state).slice(0, 220) };
+}
+
+async function installState(cfg) {
+  const r = await request(cfg, 'GET', '/api/app/packagemanager/state');
+  let parsed = null;
+  try { parsed = JSON.parse(r.body || '{}'); } catch (e) { parsed = null; }
+  return parsed || { Code: undefined, raw: String(r.body).slice(0, 160) };
+}
+
+async function launchApp(cfg, family, pfn) {
+  const rid = String(family || '') + '!App';
+  const p = '/api/taskmanager/app?appid=' + enc(Buffer.from(rid).toString('base64')) + '&package=' + enc(Buffer.from(pfn).toString('base64'));
+  const r = await request(cfg, 'POST', p, { headers: { 'Content-Length': '0' } });
+  log('App gestartet: ' + rid);
+  return { ok: true, message: 'Startbefehl an ' + rid + ' gesendet (HTTP ' + r.status + ')' };
+}
+
+async function killApp(cfg, pfn) {
+  const p = '/api/taskmanager/app?package=' + enc(Buffer.from(pfn).toString('base64')) + '&forcestop=' + enc('yes');
+  const r = await request(cfg, 'DELETE', p);
+  log('App gestoppt: ' + pfn);
+  return { ok: true, message: 'Stoppbefehl an ' + pfn + ' gesendet (HTTP ' + r.status + ')' };
+}
+
+async function runningApps(cfg) {
+  const r = await request(cfg, 'GET', '/api/taskmanager/list');
+  let parsed = {};
+  try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
+  const arr = parsed.Processes || parsed.processes || [];
+  const apps = arr.map(function (x) {
+    return { name: x.Name || x.ImageName || x.name || '', id: x.PackageFullName || x.packageFullName || '' };
+  }).filter(function (a) { return a.id || a.name; });
+  log('Laufende Apps: ' + apps.length);
+  return { apps: apps };
+}
+
+function screenshot(cfg, outFile) {
+  return new Promise(function (resolve, reject) {
+    const hp = String(cfg.host || '').split(':');
+    const headers = { 'CSRF-Token': session.csrfToken || 'Fetch' };
+    if (cfg.user) {
+      headers['Authorization'] = 'Basic ' + Buffer.from(String(cfg.user) + ':' + String(cfg.pass || '')).toString('base64');
+    }
+    const opts = {
+      host: hp[0],
+      port: Number(hp[1] || 11443),
+      path: '/ext/screenshot',
+      method: 'GET',
+      rejectUnauthorized: false,
+      headers: headers
+    };
+    const req = https.request(opts, function (res) {
+      if (res.statusCode >= 400) {
+        let d = '';
+        res.on('data', function (c) { d += c; });
+        res.on('end', function () { reject(new Error('Screenshot HTTP ' + res.statusCode + ': ' + d.slice(0, 120))); });
+        return;
+      }
+      const ws = fs.createWriteStream(outFile);
+      res.pipe(ws);
+      ws.on('finish', function () { log('Screenshot gespeichert: ' + outFile); resolve(outFile); });
+      ws.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 async function pushPath(cfg, source, pfn, dest, makePath, folder) {
@@ -422,4 +499,4 @@ async function pushPath(cfg, source, pfn, dest, makePath, folder) {
   };
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot };
