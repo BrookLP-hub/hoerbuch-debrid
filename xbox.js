@@ -11,12 +11,19 @@ const path = require('path');
 
 function log(msg) { console.log(new Date().toISOString(), '[xbox]', msg); }
 
+const session = { csrfToken: '' };
+
 function requestRaw(cfg, method, urlPath, options, withAuth) {
   return new Promise(function (resolve, reject) {
     const hp = String(cfg.host || '').split(':');
-    const baseHeaders = {};
+    const baseHeaders = { 'User-Agent': 'hoerbuch-debrid/1.0' };
     if (withAuth && cfg.user) {
       baseHeaders['Authorization'] = 'Basic ' + Buffer.from(String(cfg.user) + ':' + String(cfg.pass || '')).toString('base64');
+    }
+    if (String(method).toUpperCase() === 'GET') {
+      baseHeaders['CSRF-Token'] = session.csrfToken || 'Fetch';
+    } else if (session.csrfToken) {
+      baseHeaders['X-CSRF-Token'] = session.csrfToken;
     }
     const opts = {
       host: hp[0],
@@ -30,6 +37,14 @@ function requestRaw(cfg, method, urlPath, options, withAuth) {
       let data = '';
       res.on('data', function (c) { data += c; });
       res.on('end', function () {
+        const cookies = res.headers['set-cookie'] || [];
+        const cookieList = Array.isArray(cookies) ? cookies : [cookies];
+        for (const c of cookieList) {
+          if (String(c).indexOf('CSRF-Token=') === 0) {
+            session.csrfToken = String(c).split(';')[0].substring('CSRF-Token='.length);
+            log('CSRF-Token aktualisiert');
+          }
+        }
         if (res.statusCode >= 400) reject(new Error('Portal HTTP ' + res.statusCode + ': ' + data.slice(0, 200)));
         else resolve({ status: res.statusCode, body: data });
       });
