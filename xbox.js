@@ -51,16 +51,32 @@ function requestRaw(cfg, method, urlPath, options, withAuth) {
     });
     req.on('error', reject);
     req.setTimeout(600000, function () { req.destroy(new Error('Timeout beim Xbox-Portal')); });
-    if (options && options.filePath) {
-      if (options.pre) req.write(options.pre);
-      const rs = fs.createReadStream(options.filePath);
-      rs.on('data', function (chunk) { if (!req.write(chunk)) rs.pause(); });
-      req.on('drain', function () { rs.resume(); });
-      rs.on('end', function () {
-        if (options.post) req.write(options.post);
-        req.end();
-      });
-      rs.on('error', reject);
+    const fileParts = (options && options.files && options.files.length) ? options.files : ((options && options.filePath) ? [{ path: options.filePath, pre: options.pre, post: options.post }] : null);
+    if (fileParts) {
+      let fi = 0;
+      const sendNext = function () {
+        if (fi >= fileParts.length) {
+          if (options && options.final) req.write(options.final);
+          req.end();
+          return;
+        }
+        const part = fileParts[fi];
+        fi += 1;
+        if (part.pre) req.write(part.pre);
+        const rs = fs.createReadStream(part.path);
+        rs.on('data', function (chunk) {
+          if (!req.write(chunk)) {
+            rs.pause();
+            req.once('drain', function () { rs.resume(); });
+          }
+        });
+        rs.on('end', function () {
+          if (part.post) req.write(part.post);
+          sendNext();
+        });
+        rs.on('error', reject);
+      };
+      sendNext();
     } else {
       if (options && options.body) req.write(options.body);
       req.end();
@@ -287,17 +303,35 @@ async function uploadFile(cfg, folder, pfn, dest, fileName, filePath, extract) {
   });
 }
 
-async function installAppx(cfg, filePath) {
-  const fileName = path.basename(filePath);
-  const r = await request(cfg, 'POST', '/api/app/packagemanager/package?package=' + enc(fileName), {
-    filePath: filePath,
+async function installAppx(cfg, filePaths) {
+  const list = (Array.isArray(filePaths) ? filePaths : [filePaths]).filter(Boolean);
+  if (!list.length) throw new Error('Keine Datei angegeben');
+  const main = path.basename(list[0]);
+  const boundary = 'xboxinstall' + Date.now();
+  const files = [];
+  let total = 0;
+  for (const fp of list) {
+    const fname = path.basename(fp);
+    const part = {
+      path: fp,
+      pre: Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + fname + '"; filename="' + fname + '"\r\nContent-Type: application/octet-stream\r\n\r\n'),
+      post: Buffer.from('\r\n')
+    };
+    files.push(part);
+    total += part.pre.length + part.post.length + fs.statSync(fp).size;
+  }
+  const final = Buffer.from('--' + boundary + '--\r\n');
+  total += final.length;
+  const r = await request(cfg, 'POST', '/api/app/packagemanager/package?package=' + enc(main), {
+    files: files,
+    final: final,
     headers: {
-      'Content-Type': 'application/octet-stream',
-      'Content-Length': String(fs.statSync(filePath).size)
+      'Content-Type': 'multipart/form-data; boundary=' + boundary,
+      'Content-Length': String(total)
     }
   });
-  log('Appx installiert: ' + fileName);
-  return { ok: true, message: fileName + ' installiert. Antwort: ' + String(r.body).slice(0, 120) };
+  log('Appx installiert: ' + list.map(function (p) { return path.basename(p); }).join(', '));
+  return { ok: true, message: main + ' installiert' + (list.length > 1 ? ' (' + (list.length - 1) + ' Abhaengigkeit(en) mitgeschickt)' : '') + '. Antwort: ' + String(r.body).slice(0, 120) };
 }
 
 async function pushPath(cfg, source, pfn, dest, makePath, folder) {

@@ -502,7 +502,16 @@ const server = http.createServer(async function (req, res) {
       try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
       const source = String((data && data.source) || '').trim();
       if (!source) return json({ error: 'Quelldatei fehlt' }, 400);
-      try { json(await xboxApi.installAppx(XBOX_CFG, source)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
+      const files = [source];
+      try {
+        const sib = fs.readdirSync(path.dirname(source)) || [];
+        for (const s of sib) {
+          const full = path.join(path.dirname(source), s);
+          if (full === source) continue;
+          if (/^Microsoft\..+\.(appx|appxbundle)$/i.test(s)) files.push(full);
+        }
+      } catch (err) {}
+      try { json(await xboxApi.installAppx(XBOX_CFG, files)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/settings') {
