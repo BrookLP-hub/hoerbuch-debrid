@@ -58,6 +58,8 @@
 <button class="secondary" onclick="xboxSrc()">Quelle aktualisieren</button>
 <button onclick="xboxPush()">Ordner/Datei pushen</button>
 <button class="secondary" onclick="xboxInstall()">Ausgew&auml;hlte Appx installieren</button>
+<input id="xbox_path" class="cfg" placeholder="Unterordner zum Durchsuchen (leer = LocalState-Root), z.B. /Games">
+<button class="secondary" onclick="xboxBrowse()">LocalState durchsuchen</button>
 <div id="xboxresult"></div>
 <hr>
 <h2>Dateien auf den Homedroid</h2>
@@ -275,6 +277,25 @@ async function upLoad() {
     } catch (e) { lines[i] = esc(files[i].name) + ': Fehler ' + e; }
     el.innerHTML = '<p class="muted">' + lines.join('<br>') + '</p>';
   }
+}
+
+async function xboxBrowse() {
+  var pkg = document.getElementById('xbox_pkg').value;
+  if (!pkg) return setXboxResult('Erst Apps laden und Paket waehlen.');
+  var p = (document.getElementById('xbox_path').value || '').trim();
+  setXboxResult('Durchsuche ' + (p || 'LocalState-Root') + '...');
+  try {
+    var r = await fetch('/api/xbox/files?package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(p));
+    var d = await r.json();
+    if (d.error) return setXboxResult('Fehler: ' + d.error);
+    var items = d.items || [];
+    if (!items.length) return setXboxResult('Ordner ' + (d.path || '/') + ' ist leer.');
+    var names = [];
+    for (var i = 0; i < items.length && i < 40; i++) {
+      names.push(items[i].SubPath ? (items[i].SubPath + '/') : items[i].Name);
+    }
+    setXboxResult('Ordner ' + (d.path || '/') + ': ' + names.join(', ') + (items.length > 40 ? ' (+' + (items.length - 40) + ' weitere)' : ''));
+  } catch (e) { setXboxResult('Fehler: ' + e); }
 }
 
 refresh();

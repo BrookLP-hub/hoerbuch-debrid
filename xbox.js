@@ -101,12 +101,16 @@ async function listApps(cfg) {
 }
 
 async function listFiles(cfg, pfn, sub) {
+  let sub2 = String(sub || '').trim();
+  if (sub2 && sub2.charAt(0) !== '/') sub2 = '/' + sub2;
   let p = '/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=' + enc(pfn);
-  if (sub) p += '&path=' + enc(sub);
+  if (sub2) p += '&path=' + enc(sub2);
   const r = await request(cfg, 'GET', p);
   let parsed = {};
   try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
-  return { path: sub || '', items: parsed.Items || parsed.items || [] };
+  const items = parsed.Items || parsed.items || [];
+  log('Browse ' + (sub2 || 'LocalState-Root') + ': ' + items.length + ' Eintraege');
+  return { path: sub2 || '', items: items };
 }
 
 // ---------- minimales ZIP-Archiv (Methode STORE, ohne Kompression) ----------
@@ -242,8 +246,10 @@ async function uploadFile(cfg, pfn, dest, fileName, filePath, extract) {
   const pre = Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileName + '"; filename="' + fileName + '"\r\nContent-Type: application/octet-stream\r\n\r\n');
   const post = Buffer.from('\r\n--' + boundary + '--\r\n');
   const size = fs.statSync(filePath).size;
+  let dest2 = String(dest || '').trim();
+  if (dest2 && dest2.charAt(0) !== '/') dest2 = '/' + dest2;
   let p = '/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=' + enc(pfn) + '&extract=' + (extract ? 'true' : 'false');
-  if (dest) p += '&path=' + enc(dest);
+  if (dest2) p += '&path=' + enc(dest2);
   return await request(cfg, 'POST', p, {
     filePath: filePath,
     pre: pre,
