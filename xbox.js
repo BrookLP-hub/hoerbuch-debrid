@@ -123,11 +123,13 @@ async function listApps(cfg) {
   let parsed = {};
   try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
   const raw = parsed.InstalledPackages || parsed.installedPackages || [];
+  if (raw.length) log('Pkg-Muster: ' + JSON.stringify(raw[0]).slice(0, 400));
   const apps = raw.map(function (it) {
     const full = it.PackageFullName || it.packageFullName || it.FullName || '';
     const name = it.Name || it.PackageName || (full ? String(full).split('_')[0] : '(unbekannt)');
     const family = it.PackageFamilyName || it.packageFamilyName || '';
-    return { name: name, fullName: full, familyName: family };
+    const rid = it.PackageRelativeId || it.packageRelativeId || '';
+    return { name: name, fullName: full, familyName: family, rid: rid };
   }).filter(function (a) { return a.fullName; });
   return { apps: apps };
 }
@@ -398,12 +400,23 @@ async function installState(cfg) {
   return parsed || { Code: undefined, raw: String(r.body).slice(0, 160) };
 }
 
-async function launchApp(cfg, family, pfn) {
-  const rid = String(family || '') + '!App';
-  const p = '/api/taskmanager/app?appid=' + enc(Buffer.from(rid).toString('base64')) + '&package=' + enc(Buffer.from(pfn).toString('base64'));
-  const r = await request(cfg, 'POST', p, { headers: { 'Content-Length': '0' } });
-  log('App gestartet: ' + rid);
-  return { ok: true, message: 'Startbefehl an ' + rid + ' gesendet (HTTP ' + r.status + ')' };
+async function launchApp(cfg, rid, family, pfn) {
+  const appId = String(rid || '') || (String(family || '') + '!App');
+  const p = '/api/taskmanager/app?appid=' + enc(Buffer.from(appId).toString('base64')) + '&package=' + enc(Buffer.from(pfn).toString('base64'));
+  try {
+    const r = await request(cfg, 'POST', p, { headers: { 'Content-Length': '0' } });
+    log('App gestartet: ' + appId);
+    return { ok: true, message: 'Startbefehl an ' + appId + ' gesendet (HTTP ' + r.status + ')' };
+  } catch (err) {
+    log('Start fehlgeschlagen fuer ' + appId + ': ' + String((err && err.message) || err));
+    throw new Error(String((err && err.message) || err) + ' — Tipps: App vorher manuell aus dem Dev Home starten; Xbox-Profil angemeldet? "Treat UWP apps as games" an? Gegebenenfalls deinstallieren und neu installieren.');
+  }
+}
+
+async function uninstallApp(cfg, pfn) {
+  const r = await request(cfg, 'DELETE', '/api/app/packagemanager/package?package=' + enc(pfn));
+  log('App deinstalliert: ' + pfn + ' (HTTP ' + r.status + ')');
+  return { ok: true, message: 'Deinstallationsbefehl fuer ' + pfn + ' gesendet (HTTP ' + r.status + ')' };
 }
 
 async function killApp(cfg, pfn) {
@@ -499,4 +512,4 @@ async function pushPath(cfg, source, pfn, dest, makePath, folder) {
   };
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp };

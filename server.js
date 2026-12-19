@@ -486,8 +486,9 @@ const server = http.createServer(async function (req, res) {
       try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
       const pfn = String((data && data.package) || '').trim();
       const family = String((data && data.family) || '').trim();
+      const rid = String((data && data.rid) || '').trim();
       if (!pfn) return json({ error: 'Paket fehlt' }, 400);
-      try { json(await xboxApi.launchApp(XBOX_CFG, family, pfn)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      try { json(await xboxApi.launchApp(XBOX_CFG, rid, family, pfn)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/xbox/kill') {
@@ -511,6 +512,15 @@ const server = http.createServer(async function (req, res) {
         res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': data.length, 'Cache-Control': 'no-store' });
         res.end(data);
       } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/xbox/uninstall') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      const pfn = String((data && data.package) || '').trim();
+      if (!pfn) return json({ error: 'Paket fehlt' }, 400);
+      try { json(await xboxApi.uninstallApp(XBOX_CFG, pfn)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/xbox/knownfolders') {

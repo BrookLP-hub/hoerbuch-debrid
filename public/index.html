@@ -71,6 +71,7 @@
 <button class="secondary" onclick="xboxDelete()">Pfad l&ouml;schen (rekursiv, Pfad aus Durchsuchen-Feld)</button>
 <button onclick="xboxLaunch()">App starten</button>
 <button class="secondary" onclick="xboxKill()">App beenden</button>
+<button class="secondary" onclick="xboxUninstall()">App deinstallieren</button>
 <button class="secondary" onclick="xboxShot()">Screenshot vom TV</button>
 <img id="xbox_shot" style="max-width:100%;border-radius:8px;display:none;margin-top:8px;">
 <div id="xboxresult"></div>
@@ -216,6 +217,7 @@ async function saveSettings() {
 function setXboxResult(t) { document.getElementById('xboxresult').innerHTML = '<p class="muted">' + esc(t) + '</p>'; }
 
 var XBOX_FAMILY = {};
+var XBOX_RID = {};
 
 async function xboxApps() {
   setXboxResult('Lade Apps...');
@@ -226,6 +228,7 @@ async function xboxApps() {
     var opts = '';
     for (var i = 0; i < d.apps.length; i++) {
       XBOX_FAMILY[d.apps[i].fullName] = d.apps[i].familyName || '';
+      XBOX_RID[d.apps[i].fullName] = d.apps[i].rid || '';
       opts += '<option value="' + esc(d.apps[i].fullName) + '">' + esc(d.apps[i].name) + '</option>';
     }
     document.getElementById('xbox_pkg').innerHTML = opts || '<option value="">(keine Apps)</option>';
@@ -281,7 +284,7 @@ async function xboxLaunch() {
   if (!pkg) return setXboxResult('Erst Apps laden und Paket waehlen.');
   setXboxResult('Starte ' + pkg + '...');
   try {
-    var r = await fetch('/api/xbox/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, family: XBOX_FAMILY[pkg] || '' }) });
+    var r = await fetch('/api/xbox/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, family: XBOX_FAMILY[pkg] || '', rid: XBOX_RID[pkg] || '' }) });
     var d = await r.json();
     setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
   } catch (e) { setXboxResult('Fehler: ' + e); }
@@ -292,6 +295,18 @@ async function xboxKill() {
   if (!pkg) return setXboxResult('Erst Apps laden und Paket waehlen.');
   try {
     var r = await fetch('/api/xbox/kill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
+    var d = await r.json();
+    setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxUninstall() {
+  var pkg = document.getElementById('xbox_pkg').value;
+  if (!pkg) return setXboxResult('Erst Apps laden und Paket waehlen.');
+  if (!confirm('App inkl. LocalState-Daten deinstallieren? ' + pkg)) return;
+  setXboxResult('Deinstalliere...');
+  try {
+    var r = await fetch('/api/xbox/uninstall', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
     var d = await r.json();
     setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
   } catch (e) { setXboxResult('Fehler: ' + e); }
