@@ -13,7 +13,19 @@ const path = require('path');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
-const CONFIG_PATH = process.env.HD_CONFIG || path.join(__dirname, 'config.json');
+// Konfiguration liegt im persistenten Shared-Storage (ueberlebt Redeploys),
+// Rueckfall ist das Deployment-Verzeichnis.
+const PERSIST_CONFIG_DIR = '/storage/emulated/0/hoerbuch-debrid';
+let CONFIG_PATH = process.env.HD_CONFIG || '';
+if (!CONFIG_PATH) {
+  try {
+    fs.mkdirSync(PERSIST_CONFIG_DIR, { recursive: true });
+    fs.accessSync(PERSIST_CONFIG_DIR, fs.constants.W_OK);
+    CONFIG_PATH = path.join(PERSIST_CONFIG_DIR, 'config.json');
+  } catch (err) {
+    CONFIG_PATH = path.join(__dirname, 'config.json');
+  }
+}
 let config = {};
 try {
   config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
