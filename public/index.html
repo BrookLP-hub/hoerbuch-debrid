@@ -20,6 +20,10 @@
   .bar > div { height: 6px; border-radius: 4px; background: #8ab4f8; width: 0; transition: width .5s; }
   ul { margin: 8px 0 0; padding-left: 18px; font-size: .85rem; color: #bdc1c6; }
   input.cfg { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #3c4043; background: #1b1f23; color: #e8eaed; font: inherit; margin-top: 6px; }
+.panel { border:1px solid #3c4043; border-radius:12px; padding:14px 16px; margin:14px 0; background:#15181c; }
+.panel h3 { margin:0 0 10px 0; font-size:.95rem; color:#9aa0a6; text-transform:uppercase; letter-spacing:.06em; }
+button.danger { background:#5c1a24; border-color:#7a2230; color:#ffd9de; }
+button.danger:hover { background:#7a2230; }
 </style>
 </head>
 <body>
@@ -50,35 +54,54 @@
 <div id="setresult"></div>
 <hr>
 <h2>Xbox-Pusher</h2>
-<p class="muted">Schiebt ROM-Ordner aus dem ROM-Ordner als automatisch entpackendes Archiv auf die Xbox (Dev Mode Device Portal) und installiert Appx-Pakete. Zugangsdaten oben unter Einstellungen.</p>
-<p class="muted">Bekannte Ziel-Pfade: RetroArch-ROMs: <b>Games</b> &middot; Dusklight-Texturen (DDS, max. 1080p): <b>TwilitRealm/Dusklight/texture_replacements</b>, den GZ2-Ordner dorthin mit Haekchen "Ordnerstruktur anlegen" &middot; die Dusklight-ISO wird nicht gepusht, sondern im Spiel ueber "Select Disc Image" gewaehlt.</p>
-<button class="secondary" onclick="xboxApps()">Apps laden</button>
-<select id="xbox_pkg" class="cfg"><option value="">erst Apps laden</option></select>
+<p class="muted">Fernsteuerung und Dateitransfer f&uuml;r die Xbox im Dev Mode (Device Portal). Zugangsdaten stehen oben unter "Einstellungen". Alle Aktionen laufen &uuml;ber das ausgew&auml;hlte Paket bzw. den ROM-Ordner.</p>
+
+<div class="panel">
+<h3>App w&auml;hlen &amp; steuern</h3>
+<button class="secondary" onclick="xboxApps()">App-Liste laden</button>
+<select id="xbox_pkg" class="cfg"><option value="">erst App-Liste laden</option></select>
+<p class="muted" style="margin-bottom:8px;">Alle Aktionen gelten f&uuml;r die ausgew&auml;hlte App:</p>
+<button onclick="xboxLaunch()">&#9654; Starten</button>
+<button class="secondary" onclick="xboxKill()">&#9632; Beenden (Force-Stop)</button>
+<button class="secondary" onclick="xboxShot()">&#128247; Screenshot vom TV</button>
+<button class="danger" onclick="xboxUninstall()">&#128465; Deinstallieren (LocalState wird gel&ouml;scht!)</button>
+<img id="xbox_shot" style="max-width:100%;border-radius:8px;display:none;margin-top:8px;">
+</div>
+
+<div class="panel">
+<h3>Konsole durchsuchen, Dateien lesen, l&ouml;schen</h3>
+<input id="xbox_folder" class="cfg" placeholder="Ordnerort, Standard: LocalAppData (leer lassen = LocalAppData)">
+<button class="secondary" onclick="xboxFolders()">Verf&uuml;gbare Ordnerorte laden</button>
+<input id="xbox_path" class="cfg" placeholder="Unterordner anzeigen (leer = LocalState-Root, / = Paket-Root), z.B. games/severedchains">
+<button class="secondary" onclick="xboxBrowse()">Ordnerinhalt zeigen</button>
+<button class="danger" onclick="xboxDelete()">&#9888; Oben angegebenen Pfad L&Ouml;SCHEN (rekursiv, endg&uuml;ltig!)</button>
+<input id="xbox_readfile" class="cfg" placeholder="Datei im LocalState lesen, z.B. tiramisu.log oder games/severedchains/launch.bat">
+<button class="secondary" onclick="xboxRead()">Datei lesen (letzte 64k)</button>
+<pre id="xbox_filecontent" style="max-height:300px;overflow:auto;background:#111;padding:8px;border-radius:8px;display:none;white-space:pre-wrap;font-size:.8rem;"></pre>
+</div>
+
+<div class="panel">
+<h3>Dateien pushen &amp; Pakete installieren</h3>
+<select id="xbox_src" class="cfg"><option value="">erst Quelle aktualisieren</option></select>
+<button class="secondary" onclick="xboxSrc()">Quelle aktualisieren (ROM-Ordner)</button>
 <datalist id="xbox_dest_presets">
 <option value="Games">RetroArch: ROMs</option>
 <option value="TwilitRealm/Dusklight/texture_replacements">Dusklight: Texturen (GZ2-Ordner)</option>
+<option value="games/severedchains">Tiramisu: Severed-Chains-Spielordner</option>
 </datalist>
-<input id="xbox_dest" class="cfg" list="xbox_dest_presets" placeholder="Ziel-Unterordner in LocalState (leer = LocalState-Root), z.B. Games">
-<select id="xbox_src" class="cfg"><option value="">erst Quelle aktualisieren</option></select>
-<button class="secondary" onclick="xboxSrc()">Quelle aktualisieren</button>
-<button onclick="xboxPush()">Ordner/Datei pushen</button>
-<button class="secondary" onclick="xboxInstall()">Ausgew&auml;hlte Appx installieren</button>
-<label style="display:block;margin-top:8px;font-size:.85rem;color:#bdc1c6;"><input type="checkbox" id="xbox_makepath"> Ziel-Ordnerstruktur im ZIP mit anlegen (falls der Zielordner auf der Xbox noch nicht existiert)</label>
-<input id="xbox_path" class="cfg" placeholder="Unterordner zum Durchsuchen (leer = LocalState-Root, / = Paket-Root)">
-<button class="secondary" onclick="xboxBrowse()">LocalState durchsuchen</button>
-<input id="xbox_folder" class="cfg" placeholder="Bekannter Ordner (Standard: LocalAppData), z.B. Pictures">
-<button class="secondary" onclick="xboxFolders()">Verf&uuml;gbare Ordnerorte laden</button>
-<button class="secondary" onclick="xboxDelete()">Pfad l&ouml;schen (rekursiv, Pfad aus Durchsuchen-Feld)</button>
-<button onclick="xboxLaunch()">App starten</button>
-<button class="secondary" onclick="xboxKill()">App beenden</button>
-<button class="secondary" onclick="xboxUninstall()">App deinstallieren</button>
-<button class="secondary" onclick="xboxShot()">Screenshot vom TV</button>
-<img id="xbox_shot" style="max-width:100%;border-radius:8px;display:none;margin-top:8px;">
-<button class="secondary" onclick="xboxScFiles()">SC-Startdateien erzeugen (Tiramisu-Seitenspuren)</button>
-<button class="secondary" onclick="xboxScFiles('version')">SC-Args auf -version setzen (Diagnose)</button>
-<input id="xbox_readfile" class="cfg" placeholder="Datei im LocalState lesen (z.B. tiramisu.log oder games/SeveredChains/launch.bat)">
-<button class="secondary" onclick="xboxRead()">Datei lesen</button>
-<pre id="xbox_filecontent" style="max-height:300px;overflow:auto;background:#111;padding:8px;border-radius:8px;display:none;white-space:pre-wrap;font-size:.8rem;"></pre>
+<input id="xbox_dest" class="cfg" list="xbox_dest_presets" placeholder="Ziel-Unterordner in LocalState (leer = LocalState-Root)">
+<label style="display:block;margin-top:8px;font-size:.85rem;color:#bdc1c6;"><input type="checkbox" id="xbox_makepath"> Ziel-Ordnerstruktur im ZIP mit anlegen (falls der Zielordner noch nicht existiert)</label>
+<button onclick="xboxPush()">&#11014; Pushen (Ordner werden automatisch gezippt &amp; entpackt)</button>
+<button class="secondary" onclick="xboxInstall()">&#128230; Ausgew&auml;hltes Appx installieren (.cer wird automatisch mitgeschickt)</button>
+</div>
+
+<div class="panel">
+<h3>Severed Chains Werkzeuge (Tiramisu)</h3>
+<p class="muted" style="margin-bottom:8px;">Erzeugt die Tiramisu-Steuerdateien im ROM-Ordner. Danach beide per Push (oben) in den Spielordner schieben, z.B. Ziel "games/severedchains".</p>
+<button class="secondary" onclick="xboxScFiles()">tiramisu_exe.txt + tiramisu_args.txt erzeugen (Spiel-Argumente)</button>
+<button class="secondary" onclick="xboxScFiles('version')">Args auf nur "-version" setzen (Diagnosemodus)</button>
+</div>
+
 <div id="xboxresult"></div>
 <hr>
 <h2>Dateien auf den Homedroid</h2>
