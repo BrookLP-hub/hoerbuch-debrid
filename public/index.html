@@ -327,7 +327,7 @@ async function xboxBrowse() {
     if (!items.length) return setXboxResult('Ordner ' + (d.path || '/') + ' ist leer.');
     var names = [];
     for (var i = 0; i < items.length && i < 40; i++) {
-      names.push(items[i].SubPath ? (items[i].SubPath + '/') : items[i].Name);
+      names.push(items[i].SubPath ? (String(items[i].SubPath).split('\\').join('/') + '/') : items[i].Name);
     }
     setXboxResult('Ordner ' + (d.path || '/') + ': ' + names.join(', ') + (items.length > 40 ? ' (+' + (items.length - 40) + ' weitere)' : ''));
   } catch (e) { setXboxResult('Fehler: ' + e); }

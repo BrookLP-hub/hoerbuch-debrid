@@ -151,6 +151,7 @@ async function listFiles(cfg, folder, pfn, sub) {
   try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
   const items = parsed.Items || parsed.items || [];
   log('Browse [' + kf + '] ' + (sub2 || 'Root') + ': ' + items.length + ' Eintraege');
+  if (items.length) log('Item-Muster: ' + JSON.stringify(items[0]).slice(0, 250));
   return { path: sub2 || '', items: items };
 }
 
@@ -173,8 +174,10 @@ async function deleteTree(cfg, folder, pfn, sub) {
     const list = await listFiles(cfg, kf, pfn, cur);
     for (const it of (list.items || [])) {
       if (it.SubPath) {
+        const parts = String(it.SubPath).split('\\').join('/').split('/').filter(Boolean);
+        const leaf = parts.length ? parts[parts.length - 1] : '';
         folders += 1;
-        queue.push((cur || '') + '/' + it.SubPath);
+        queue.push((cur || '') + '/' + leaf);
       } else {
         files.push({ path: cur, name: it.Name });
       }
