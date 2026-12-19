@@ -413,6 +413,18 @@ async function launchApp(cfg, rid, family, pfn) {
   }
 }
 
+async function readFile(cfg, folder, pfn, sub, fileName) {
+  const kf = folder || 'LocalAppData';
+  let sub2 = normalizeDest(sub, false, kf);
+  let p = '/api/filesystem/apps/file?knownfolderid=' + enc(kf) + '&filename=' + enc(fileName);
+  if (kf === 'LocalAppData') p += '&packagefullname=' + enc(pfn);
+  if (sub2) p += '&path=' + enc(sub2);
+  const r = await request(cfg, 'GET', p);
+  const body = String(r.body || '');
+  log('Datei gelesen: ' + fileName + ' (' + body.length + ' Zeichen)');
+  return { name: fileName, size: body.length, content: body.length > 65536 ? body.substring(body.length - 65536) : body };
+}
+
 async function uninstallApp(cfg, pfn) {
   const r = await request(cfg, 'DELETE', '/api/app/packagemanager/package?package=' + enc(pfn));
   log('App deinstalliert: ' + pfn + ' (HTTP ' + r.status + ')');
@@ -512,4 +524,4 @@ async function pushPath(cfg, source, pfn, dest, makePath, folder) {
   };
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile };

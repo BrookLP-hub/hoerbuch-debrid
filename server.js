@@ -523,6 +523,15 @@ const server = http.createServer(async function (req, res) {
       try { json(await xboxApi.uninstallApp(XBOX_CFG, pfn)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/xbox/read') {
+      const pfn = url.searchParams.get('package') || '';
+      const folder = url.searchParams.get('folder') || 'LocalAppData';
+      const sub = url.searchParams.get('path') || '';
+      const name = url.searchParams.get('name') || '';
+      if (!pfn || !name) return json({ error: 'Paket und Dateiname fehlen' }, 400);
+      try { json(await xboxApi.readFile(XBOX_CFG, folder, pfn, sub, name)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/xbox/knownfolders') {
       if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
       try { json(await xboxApi.listKnownFolders(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }

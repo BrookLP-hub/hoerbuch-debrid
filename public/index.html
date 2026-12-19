@@ -74,6 +74,9 @@
 <button class="secondary" onclick="xboxUninstall()">App deinstallieren</button>
 <button class="secondary" onclick="xboxShot()">Screenshot vom TV</button>
 <img id="xbox_shot" style="max-width:100%;border-radius:8px;display:none;margin-top:8px;">
+<input id="xbox_readfile" class="cfg" placeholder="Datei im LocalState lesen (z.B. tiramisu.log oder games/SeveredChains/launch.bat)">
+<button class="secondary" onclick="xboxRead()">Datei lesen</button>
+<pre id="xbox_filecontent" style="max-height:300px;overflow:auto;background:#111;padding:8px;border-radius:8px;display:none;white-space:pre-wrap;font-size:.8rem;"></pre>
 <div id="xboxresult"></div>
 <hr>
 <h2>Dateien auf den Homedroid</h2>
@@ -297,6 +300,26 @@ async function xboxKill() {
     var r = await fetch('/api/xbox/kill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
     var d = await r.json();
     setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxRead() {
+  var pkg = document.getElementById('xbox_pkg').value;
+  var name = (document.getElementById('xbox_readfile').value || '').trim();
+  if (!pkg || !name) return setXboxResult('Paket waehlen und Dateinamen angeben.');
+  setXboxResult('Lese ' + name + '...');
+  try {
+    var kf = (document.getElementById('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData';
+    var sub = '';
+    var slash = name.lastIndexOf('/');
+    if (slash !== -1) { sub = name.substring(0, slash); name = name.substring(slash + 1); }
+    var r = await fetch('/api/xbox/read?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(sub) + '&name=' + encodeURIComponent(name));
+    var d = await r.json();
+    if (d.error) { setXboxResult('Fehler: ' + d.error); return; }
+    var pre = document.getElementById('xbox_filecontent');
+    pre.style.display = 'block';
+    pre.textContent = d.content || '(leer)';
+    setXboxResult(d.name + ' gelesen (' + d.size + ' Zeichen' + (d.size > 65536 ? ', die letzten 64k' : '') + ')');
   } catch (e) { setXboxResult('Fehler: ' + e); }
 }
 
