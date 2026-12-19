@@ -176,13 +176,14 @@ async function deleteTree(cfg, folder, pfn, sub) {
     const cur = queue.shift();
     const list = await listFiles(cfg, kf, pfn, cur);
     for (const it of (list.items || [])) {
-      if (it.SubPath) {
+      const isFile = (it.Type === 32) || ((it.FileSize !== undefined && it.FileSize !== null) && it.Type !== 16);
+      if (isFile) {
+        files.push({ path: cur, name: it.Name });
+      } else if (it.SubPath) {
         const parts = String(it.SubPath).split('\\').join('/').split('/').filter(Boolean);
-        const leaf = parts.length ? parts[parts.length - 1] : '';
+        const leaf = parts.length ? parts[parts.length - 1] : String(it.Name || '');
         folders += 1;
         queue.push((cur || '') + '/' + leaf);
-      } else {
-        files.push({ path: cur, name: it.Name });
       }
     }
   }
