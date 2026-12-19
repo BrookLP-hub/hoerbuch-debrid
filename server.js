@@ -469,6 +469,17 @@ const server = http.createServer(async function (req, res) {
       json({ ok: true, message: 'Gespeichert als ' + name + ' (' + Math.round(size / 1048576) + ' MiB) in ' + (sub ? XBOX_CFG.romDir + '/' + sub : XBOX_CFG.romDir) });
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/api/xbox/delete') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      const sub = String((data && data.path) || '').trim();
+      const pfn = String((data && data.package) || '').trim();
+      const folder = String((data && data.folder) || 'LocalAppData').trim() || 'LocalAppData';
+      if (!sub || !pfn) return json({ error: 'Zu loeschender Pfad und Paket fehlen' }, 400);
+      try { json(await xboxApi.deleteTree(XBOX_CFG, folder, pfn, sub)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/xbox/knownfolders') {
       if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
       try { json(await xboxApi.listKnownFolders(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }

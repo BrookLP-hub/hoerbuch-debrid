@@ -68,6 +68,7 @@
 <button class="secondary" onclick="xboxBrowse()">LocalState durchsuchen</button>
 <input id="xbox_folder" class="cfg" placeholder="Bekannter Ordner (Standard: LocalAppData), z.B. Pictures">
 <button class="secondary" onclick="xboxFolders()">Verf&uuml;gbare Ordnerorte laden</button>
+<button class="secondary" onclick="xboxDelete()">Pfad l&ouml;schen (rekursiv, Pfad aus Durchsuchen-Feld)</button>
 <div id="xboxresult"></div>
 <hr>
 <h2>Dateien auf den Homedroid</h2>
@@ -251,6 +252,20 @@ async function xboxFolders() {
     var d = await r.json();
     if (d.error) return setXboxResult('Fehler: ' + d.error);
     setXboxResult('Verfuegbare Ordnerorte: ' + ((d.folders && d.folders.length) ? d.folders.join(', ') : '(leere Antwort)'));
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxDelete() {
+  var pkg = document.getElementById('xbox_pkg').value;
+  var p = (document.getElementById('xbox_path').value || '').trim();
+  if (!pkg || !p) return setXboxResult('Paket waehlen und den zu loeschenden Unterordner ins Durchsuchen-Feld eintragen.');
+  if (!confirm('Rekursiv loeschen: ' + p + '? Das kann nicht rueckgaengig gemacht werden.')) return;
+  setXboxResult('Loesche ' + p + ' (kann bei vielen Dateien dauern)...');
+  try {
+    var r = await fetch('/api/xbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg, path: p, folder: (document.getElementById('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
+    var d = await r.json();
+    if (d.error) return setXboxResult('Fehler: ' + d.error);
+    setXboxResult(d.message);
   } catch (e) { setXboxResult('Fehler: ' + e); }
 }
 

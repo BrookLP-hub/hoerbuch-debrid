@@ -154,6 +154,49 @@ async function listFiles(cfg, folder, pfn, sub) {
   return { path: sub2 || '', items: items };
 }
 
+async function deleteFile(cfg, folder, pfn, sub, fileName) {
+  const kf = folder || 'LocalAppData';
+  let sub2 = normalizeDest(sub, false, kf);
+  let p = '/api/filesystem/apps/file?knownfolderid=' + enc(kf) + '&filename=' + enc(fileName);
+  if (kf === 'LocalAppData') p += '&packagefullname=' + enc(pfn);
+  if (sub2) p += '&path=' + enc(sub2);
+  return await request(cfg, 'DELETE', p);
+}
+
+async function deleteTree(cfg, folder, pfn, sub) {
+  const kf = folder || 'LocalAppData';
+  const files = [];
+  let folders = 0;
+  const queue = [normalizeDest(sub, false, kf)];
+  while (queue.length) {
+    const cur = queue.shift();
+    const list = await listFiles(cfg, kf, pfn, cur);
+    for (const it of (list.items || [])) {
+      if (it.SubPath) {
+        folders += 1;
+        queue.push((cur || '') + '/' + it.SubPath);
+      } else {
+        files.push({ path: cur, name: it.Name });
+      }
+    }
+  }
+  let deleted = 0;
+  let failed = 0;
+  const work = async function () {
+    for (;;) {
+      const f = files.pop();
+      if (!f) return;
+      try { await deleteFile(cfg, kf, pfn, f.path, f.name); deleted += 1; }
+      catch (e) { failed += 1; }
+    }
+  };
+  const workers = [];
+  for (let i = 0; i < 8; i++) workers.push(work());
+  await Promise.all(workers);
+  log('Loeschen: ' + deleted + ' Dateien (' + failed + ' Fehler), ' + folders + ' Ordner leer');
+  return { ok: true, deleted: deleted, failed: failed, folders: folders, message: deleted + ' Dateien geloescht' + (failed ? (', ' + failed + ' Fehler') : '') + '. Ordner-Huellen bleiben als leere Verzeichnisse stehen (API kennt kein Ordner-Loeschen), stoeren den Texture-Loader nicht.' };
+}
+
 // ---------- minimales ZIP-Archiv (Methode STORE, ohne Kompression) ----------
 
 const CRC_TABLE = (function () {
@@ -376,4 +419,4 @@ async function pushPath(cfg, source, pfn, dest, makePath, folder) {
   };
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree };
