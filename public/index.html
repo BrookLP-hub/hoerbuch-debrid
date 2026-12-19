@@ -66,6 +66,8 @@
 <label style="display:block;margin-top:8px;font-size:.85rem;color:#bdc1c6;"><input type="checkbox" id="xbox_makepath"> Ziel-Ordnerstruktur im ZIP mit anlegen (falls der Zielordner auf der Xbox noch nicht existiert)</label>
 <input id="xbox_path" class="cfg" placeholder="Unterordner zum Durchsuchen (leer = LocalState-Root, / = Paket-Root)">
 <button class="secondary" onclick="xboxBrowse()">LocalState durchsuchen</button>
+<input id="xbox_folder" class="cfg" placeholder="Bekannter Ordner (Standard: LocalAppData), z.B. Pictures">
+<button class="secondary" onclick="xboxFolders()">Verf&uuml;gbare Ordnerorte laden</button>
 <div id="xboxresult"></div>
 <hr>
 <h2>Dateien auf den Homedroid</h2>
@@ -242,6 +244,16 @@ async function xboxSrc() {
   } catch (e) { setXboxResult('Fehler: ' + e); }
 }
 
+async function xboxFolders() {
+  setXboxResult('Lade Ordnerorte...');
+  try {
+    var r = await fetch('/api/xbox/knownfolders');
+    var d = await r.json();
+    if (d.error) return setXboxResult('Fehler: ' + d.error);
+    setXboxResult('Verfuegbare Ordnerorte: ' + ((d.folders && d.folders.length) ? d.folders.join(', ') : '(leere Antwort)'));
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
 async function xboxPush() {
   var src = document.getElementById('xbox_src').value;
   var pkg = document.getElementById('xbox_pkg').value;
@@ -249,7 +261,7 @@ async function xboxPush() {
   if (!src || !pkg) return setXboxResult('Erst Apps und Quelle laden/waehlen.');
   setXboxResult('Pushe... (bei groesseren Ordnern dauert das einen Moment)');
   try {
-    var r = await fetch('/api/xbox/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src, package: pkg, path: dest, makePath: document.getElementById('xbox_makepath').checked }) });
+    var r = await fetch('/api/xbox/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: src, package: pkg, path: dest, makePath: document.getElementById('xbox_makepath').checked, folder: (document.getElementById('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData' }) });
     var d = await r.json();
     if (d.error) return setXboxResult('Fehler: ' + d.error);
     setXboxResult('Fertig: ' + d.message);
@@ -289,9 +301,11 @@ async function xboxBrowse() {
   var pkg = document.getElementById('xbox_pkg').value;
   if (!pkg) return setXboxResult('Erst Apps laden und Paket waehlen.');
   var p = (document.getElementById('xbox_path').value || '').trim();
-  setXboxResult('Durchsuche ' + (p || 'LocalState-Root') + '...');
+  var kf0 = (document.getElementById('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData';
+  setXboxResult('Durchsuche ' + kf0 + (p ? ':' + p : ' (Root)') + '...');
   try {
-    var r = await fetch('/api/xbox/files?package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(p));
+    var kf = (document.getElementById('xbox_folder').value || 'LocalAppData').trim() || 'LocalAppData';
+    var r = await fetch('/api/xbox/files?folder=' + encodeURIComponent(kf) + '&package=' + encodeURIComponent(pkg) + '&path=' + encodeURIComponent(p));
     var d = await r.json();
     if (d.error) return setXboxResult('Fehler: ' + d.error);
     var items = d.items || [];

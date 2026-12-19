@@ -469,13 +469,18 @@ const server = http.createServer(async function (req, res) {
       json({ ok: true, message: 'Gespeichert als ' + name + ' (' + Math.round(size / 1048576) + ' MiB) in ' + (sub ? XBOX_CFG.romDir + '/' + sub : XBOX_CFG.romDir) });
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/xbox/knownfolders') {
+      if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
+      try { json(await xboxApi.listKnownFolders(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/xbox/apps') {
       if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
       try { json(await xboxApi.listApps(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/xbox/files') {
-      try { json(await xboxApi.listFiles(XBOX_CFG, url.searchParams.get('package') || '', url.searchParams.get('path') || '')); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      try { json(await xboxApi.listFiles(XBOX_CFG, url.searchParams.get('folder') || 'LocalAppData', url.searchParams.get('package') || '', url.searchParams.get('path') || '')); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/xbox/push') {
@@ -486,8 +491,9 @@ const server = http.createServer(async function (req, res) {
       const pfn = String((data && data.package) || '').trim();
       const dest = String((data && data.path) || '').trim();
       const makePath = Boolean(data && data.makePath);
+      const folder = String((data && data.folder) || 'LocalAppData').trim() || 'LocalAppData';
       if (!source || !pfn) return json({ error: 'Quelle und Ziel-Paket fehlen' }, 400);
-      try { json(await xboxApi.pushPath(XBOX_CFG, source, pfn, dest, makePath)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
+      try { json(await xboxApi.pushPath(XBOX_CFG, source, pfn, dest, makePath, folder)); } catch (err) { json({ error: String((err && err.message) || err) }, 500); }
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/xbox/install') {

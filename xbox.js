@@ -70,8 +70,14 @@ function requestRaw(cfg, method, urlPath, options, withAuth) {
 
 function enc(v) { return encodeURIComponent(String(v)); }
 
-function normalizeDest(dest, forBrowse) {
+function normalizeDest(dest, forBrowse, folder) {
+  const isLocal = !folder || folder === 'LocalAppData';
   let d = String(dest || '').trim().replace(/\/+/g, '/');
+  if (!isLocal) {
+    if (d === '') return '';
+    if (d.charAt(0) !== '/') d = '/' + d;
+    return d;
+  }
   if (forBrowse && d === '') return '/LocalState';
   if (d === '/') return '/';
   if (d && d.charAt(0) !== '/') d = '/' + d;
@@ -109,15 +115,26 @@ async function listApps(cfg) {
   return { apps: apps };
 }
 
-async function listFiles(cfg, pfn, sub) {
-  let sub2 = normalizeDest(sub, true);
-  let p = '/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=' + enc(pfn);
+async function listKnownFolders(cfg) {
+  const r = await request(cfg, 'GET', '/api/filesystem/apps/knownfolders');
+  let parsed = {};
+  try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
+  const folders = parsed.KnownFolders || parsed.knownFolders || [];
+  log('Verfuegbare bekannte Ordner: ' + folders.join(', '));
+  return { folders: folders };
+}
+
+async function listFiles(cfg, folder, pfn, sub) {
+  const kf = folder || 'LocalAppData';
+  let sub2 = normalizeDest(sub, true, kf);
+  let p = '/api/filesystem/apps/files?knownfolderid=' + enc(kf);
+  if (kf === 'LocalAppData') p += '&packagefullname=' + enc(pfn);
   if (sub2) p += '&path=' + enc(sub2);
   const r = await request(cfg, 'GET', p);
   let parsed = {};
   try { parsed = JSON.parse(r.body || '{}'); } catch (e) {}
   const items = parsed.Items || parsed.items || [];
-  log('Browse ' + (sub2 || 'LocalState-Root') + ': ' + items.length + ' Eintraege');
+  log('Browse [' + kf + '] ' + (sub2 || 'Root') + ': ' + items.length + ' Eintraege');
   return { path: sub2 || '', items: items };
 }
 
@@ -249,13 +266,15 @@ async function buildZip(outFile, entries, onFile) {
   await new Promise(function (resolve) { ws.end(resolve); });
 }
 
-async function uploadFile(cfg, pfn, dest, fileName, filePath, extract) {
+async function uploadFile(cfg, folder, pfn, dest, fileName, filePath, extract) {
+  const kf = folder || 'LocalAppData';
   const boundary = 'xboxpush' + Date.now();
   const pre = Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileName + '"; filename="' + fileName + '"\r\nContent-Type: application/octet-stream\r\n\r\n');
   const post = Buffer.from('\r\n--' + boundary + '--\r\n');
   const size = fs.statSync(filePath).size;
-  let dest2 = normalizeDest(dest, false);
-  let p = '/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=' + enc(pfn) + '&extract=' + (extract ? 'true' : 'false');
+  let dest2 = normalizeDest(dest, false, kf);
+  let p = '/api/filesystem/apps/file?knownfolderid=' + enc(kf) + '&extract=' + (extract ? 'true' : 'false');
+  if (kf === 'LocalAppData') p += '&packagefullname=' + enc(pfn);
   if (dest2) p += '&path=' + enc(dest2);
   return await request(cfg, 'POST', p, {
     filePath: filePath,
@@ -281,13 +300,14 @@ async function installAppx(cfg, filePath) {
   return { ok: true, message: fileName + ' installiert. Antwort: ' + String(r.body).slice(0, 120) };
 }
 
-async function pushPath(cfg, source, pfn, dest, makePath) {
+async function pushPath(cfg, source, pfn, dest, makePath, folder) {
+  const kf = folder || 'LocalAppData';
   const st = fs.statSync(source);
   const t0 = Date.now();
   if (st.isFile()) {
     if (makePath) throw new Error('Ordnerstruktur anlegen funktioniert nur mit einem Ordner als Quelle');
     const isZip = /\.zip$/i.test(path.basename(source));
-    await uploadFile(cfg, pfn, dest, path.basename(source), source, isZip);
+    await uploadFile(cfg, kf, pfn, dest, path.basename(source), source, isZip);
     if (isZip) log('ZIP mit Auto-Entpacken gepusht: ' + path.basename(source));
     return { ok: true, message: 'Datei ' + path.basename(source) + ' uebertragen (' + Math.round(st.size / 1048576) + ' MiB, ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)' };
   }
@@ -295,8 +315,9 @@ async function pushPath(cfg, source, pfn, dest, makePath) {
   let entries;
   let uploadDest = dest;
   if (makePath) {
-    const destRel = normalizeDest(dest, false).substring('/LocalState'.length).replace(/^\/+/, '');
-    const prefix = (destRel ? destRel + '/' : '') + folderName;
+    const nd = normalizeDest(dest, false, kf);
+    const rel = (kf === 'LocalAppData') ? nd.substring('/LocalState'.length).replace(/^\/+/, '') : nd.replace(/^\/+/, '');
+    const prefix = (rel ? rel + '/' : '') + folderName;
     entries = await collectFiles(source, prefix);
     uploadDest = '';
     log('Ordnerstruktur im ZIP angelegt: ' + prefix);
@@ -310,7 +331,7 @@ async function pushPath(cfg, source, pfn, dest, makePath) {
   await buildZip(temp, entries);
   const zipName = folderName + '.zip';
   try {
-    await uploadFile(cfg, pfn, uploadDest, zipName, temp, true);
+    await uploadFile(cfg, kf, pfn, uploadDest, zipName, temp, true);
   } finally {
     try { fs.unlinkSync(temp); } catch (e) {}
   }
@@ -321,4 +342,4 @@ async function pushPath(cfg, source, pfn, dest, makePath) {
   };
 }
 
-module.exports = { listApps: listApps, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx };
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx };
