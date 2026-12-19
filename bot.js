@@ -5,6 +5,8 @@
 // Keine Abhaengigkeiten, Node >= 18.
 
 const dgram = require('dgram');
+const fs = require('fs');
+const path = require('path');
 
 function log(msg) { console.log(new Date().toISOString(), '[bot]', msg); }
 function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
@@ -78,14 +80,14 @@ module.exports = function start(ctx) {
         for (const u of updates) {
           if (u.update_id >= offset) offset = u.update_id + 1;
           const msg = u.message;
-          if (!msg || !msg.text) continue;
+          if (!msg) continue;
           const fromId = String((msg.from && msg.from.id) || '');
           if (TG_CHAT_ID && fromId !== TG_CHAT_ID) {
             log2('ignoriere Nachricht von User ' + fromId);
             continue;
           }
           notifyChat = String(msg.chat.id);
-          await handle(msg.text.trim(), String(msg.chat.id), fromId);
+          await handle(msg, String(msg.chat.id), fromId);
         }
       } catch (err) {
         log2('getUpdates fehlgeschlagen: ' + ((err && err.message) || err));
@@ -94,8 +96,29 @@ module.exports = function start(ctx) {
     }
   }
 
-  async function handle(text, chatId, fromId) {
+  async function handle(msg, chatId, fromId) {
+    const text = (msg.text || '').trim();
     try {
+      if (msg.document) {
+        const doc = msg.document;
+        const safe = path.basename(String(doc.file_name || ('datei-' + Date.now()))).replace(/[^A-Za-z0-9._-]+/g, '_');
+        await send(chatId, 'Lade ' + safe + ' (' + Math.round((doc.file_size || 0) / 1048576) + ' MiB) auf den Homedroid...');
+        try {
+          const gf = await api('getFile', { file_id: doc.file_id });
+          if (!gf || !gf.result || !gf.result.file_path) throw new Error('getFile fehlgeschlagen');
+          const res2 = await fetch('https://api.telegram.org/file/bot' + TG_TOKEN + '/' + gf.result.file_path);
+          if (!res2.ok) throw new Error('Download HTTP ' + res2.status);
+          const buf = Buffer.from(await res2.arrayBuffer());
+          const dir = ctx.romDir || '/storage/emulated/0/Roms';
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, safe), buf);
+          log2('Datei empfangen: ' + dir + '/' + safe + ' (' + buf.length + ' Bytes)');
+          await send(chatId, 'Gespeichert: ' + dir + '/' + safe + '\nJetzt in der Web-UI (Xbox-Pusher) auf die Konsole schieben oder direkt nutzen.');
+        } catch (e2) {
+          await send(chatId, 'Fehler beim Speichern: ' + ((e2 && e2.message) || e2) + '\nHinweis: Telegram-Bots koennen Dateien bis 20 MiB laden. Groessere Dateien bitte ueber die Web-UI hochladen.');
+        }
+        return;
+      }
       if (text === '/start' || text === '/help' || text === 'help') {
         await send(chatId, 'Ich bin dein Hörbuch-Downloader.\n\nSende mir einen Magnet- oder Download-Link, er landet in der Audiobookshelf-Bibliothek und du bekommst hier eine Meldung, wenn er fertig ist.\n\n/status - Jobs und Konfiguration\n/scan - Bibliotheks-Scan anstoßen\n/xbox - Xbox per Wake-on-LAN aufwecken\n/id - deine User-ID anzeigen');
         return;

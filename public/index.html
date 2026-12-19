@@ -59,6 +59,12 @@
 <button onclick="xboxPush()">Ordner/Datei pushen</button>
 <button class="secondary" onclick="xboxInstall()">Ausgew&auml;hlte Appx installieren</button>
 <div id="xboxresult"></div>
+<hr>
+<h2>Dateien auf den Homedroid</h2>
+<p class="muted">L&auml;dt Dateien direkt in den ROM-Ordner. Danach in der Xbox-Sektion "Quelle aktualisieren". (Alternative f&uuml;r kleine Dateien: einfach als Datei an den Telegram-Bot schicken.)</p>
+<input type="file" id="up_files" multiple>
+<button onclick="upLoad()">Hochladen</button>
+<div id="upresult"></div>
 <script>
 var stateNames = {
   queued: 'in Warteschlange',
@@ -252,6 +258,23 @@ async function xboxInstall() {
     if (d.error) return setXboxResult('Fehler: ' + d.error);
     setXboxResult(d.message);
   } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function upLoad() {
+  var files = document.getElementById('up_files').files;
+  var el = document.getElementById('upresult');
+  if (!files || !files.length) { el.innerHTML = '<p class="muted">Keine Datei gewaehlt.</p>'; return; }
+  var lines = [];
+  for (var i = 0; i < files.length; i++) {
+    lines.push(esc(files[i].name) + ': laedt... (' + Math.round(files[i].size / 1048576) + ' MiB)');
+    el.innerHTML = '<p class="muted">' + lines.join('<br>') + '</p>';
+    try {
+      var r = await fetch('/api/upload?name=' + encodeURIComponent(files[i].name), { method: 'POST', body: files[i] });
+      var d = await r.json();
+      lines[i] = esc(files[i].name) + ': ' + esc(d.error || d.message);
+    } catch (e) { lines[i] = esc(files[i].name) + ': Fehler ' + e; }
+    el.innerHTML = '<p class="muted">' + lines.join('<br>') + '</p>';
+  }
 }
 
 refresh();

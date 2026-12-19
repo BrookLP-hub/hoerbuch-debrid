@@ -451,6 +451,22 @@ const server = http.createServer(async function (req, res) {
       json({ path: path.resolve(p), entries: entries, writable: writable, error: err });
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/api/upload') {
+      const name = path.basename(String(url.searchParams.get('name') || 'upload.bin')).replace(/[^A-Za-z0-9._ -]+/g, '_');
+      fs.mkdirSync(XBOX_CFG.romDir, { recursive: true });
+      const target = path.join(XBOX_CFG.romDir, name);
+      await new Promise(function (resolve, reject) {
+        const ws = fs.createWriteStream(target);
+        req.on('error', reject);
+        ws.on('error', reject);
+        ws.on('finish', resolve);
+        req.pipe(ws);
+      });
+      const size = fs.statSync(target).size;
+      log('Upload empfangen: ' + target + ' (' + size + ' Bytes)');
+      json({ ok: true, message: 'Gespeichert als ' + name + ' (' + Math.round(size / 1048576) + ' MiB) in ' + XBOX_CFG.romDir });
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/xbox/apps') {
       if (!XBOX_CFG.host || !XBOX_CFG.user) return json({ error: 'Xbox nicht konfiguriert (Host, Benutzer, Passwort unter Einstellungen)' }, 400);
       try { json(await xboxApi.listApps(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
@@ -541,7 +557,8 @@ try {
     absScan: absScan,
     jobs: jobs,
     info: { provider: PROVIDER, outputDir: OUTPUT_DIR },
-    botCfg: BOT_CFG
+    botCfg: BOT_CFG,
+    romDir: XBOX_CFG.romDir
   });
 } catch (err) {
   log('Telegram-Bot konnte nicht gestartet werden: ' + ((err && err.message) || err));
