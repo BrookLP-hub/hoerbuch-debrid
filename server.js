@@ -31,6 +31,13 @@ const ABS_TOKEN = process.env.HD_ABS_TOKEN || config.absToken || '';
 const PORT = Number(process.env.HD_PORT || config.port || 8190);
 const POLL_MS = Number(process.env.HD_POLL_MS || config.pollMs || 10000);
 
+const BOT_CFG = {
+  token: String(process.env.TG_TOKEN || config.tgToken || '').trim(),
+  chatId: String(process.env.TG_CHAT_ID || config.tgChatId || '').trim(),
+  xboxMac: String(process.env.XBOX_MAC || config.xboxMac || '').trim(),
+  xboxBroadcast: String(process.env.XBOX_BROADCAST || config.xboxBroadcast || '192.168.1.255').trim() || '192.168.1.255'
+};
+
 const AUDIO_RE = /\.(mp3|m4b|m4a|flac|ogg|opus|aac|wav)$/i;
 const UA = 'hoerbuch-debrid/1.0';
 
@@ -425,6 +432,43 @@ const server = http.createServer(async function (req, res) {
       json({ path: path.resolve(p), entries: entries, writable: writable, error: err });
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/settings') {
+      json({
+        provider: PROVIDER,
+        outputDir: OUTPUT_DIR,
+        apiKeySet: Boolean(API_KEY),
+        absTokenSet: Boolean(ABS_TOKEN),
+        tgTokenSet: Boolean(BOT_CFG.token),
+        tgChatId: BOT_CFG.chatId,
+        xboxMac: BOT_CFG.xboxMac,
+        xboxBroadcast: BOT_CFG.xboxBroadcast
+      });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/settings') {
+      const body = await readBody(req);
+      let data;
+      try { data = JSON.parse(body || '{}'); } catch (err) { data = {}; }
+      const map = { tgToken: 'tgToken', tgChatId: 'tgChatId', xboxMac: 'xboxMac', xboxBroadcast: 'xboxBroadcast' };
+      let cfg = {};
+      try { cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch (err) {}
+      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) cfg = {};
+      let changed = 0;
+      for (const k of Object.keys(map)) {
+        if (data && Object.prototype.hasOwnProperty.call(data, k)) {
+          const v = String(data[k] || '').trim();
+          if (v) cfg[map[k]] = v;
+          else delete cfg[map[k]];
+          changed += 1;
+        }
+      }
+      if (!changed) return json({ error: 'Nichts zu speichern' }, 400);
+      fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
+      log('Einstellungen gespeichert, Dienst startet neu');
+      json({ ok: true, restart: true, note: 'Gespeichert. Der Dienst startet in Kuerze neu, die Seite laedt gleich wieder.' });
+      setTimeout(function () { process.exit(0); }, 900);
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/scan') {
       json(await absScan(url.searchParams.get('refresh') === '1'));
       return;
@@ -442,7 +486,8 @@ try {
     kick: work,
     absScan: absScan,
     jobs: jobs,
-    info: { provider: PROVIDER, outputDir: OUTPUT_DIR }
+    info: { provider: PROVIDER, outputDir: OUTPUT_DIR },
+    botCfg: BOT_CFG
   });
 } catch (err) {
   log('Telegram-Bot konnte nicht gestartet werden: ' + ((err && err.message) || err));

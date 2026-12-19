@@ -19,6 +19,7 @@
   .bar { height: 6px; border-radius: 4px; background: #2d3238; margin-top: 8px; }
   .bar > div { height: 6px; border-radius: 4px; background: #8ab4f8; width: 0; transition: width .5s; }
   ul { margin: 8px 0 0; padding-left: 18px; font-size: .85rem; color: #bdc1c6; }
+  input.cfg { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #3c4043; background: #1b1f23; color: #e8eaed; font: inherit; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -34,6 +35,15 @@
 <input id="fspath" value="/srv/hoerbuch" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #3c4043;background:#1b1f23;color:#e8eaed;font:inherit;">
 <button class="secondary" onclick="fsGo()">Ordner &ouml;ffnen</button>
 <div id="fsresult"></div>
+<hr>
+<h2>Einstellungen</h2>
+<p class="muted">Bot-Token, Chat-ID und Xbox-MAC werden direkt auf dem Phone in config.json gespeichert. Das Dashboard-Env bleibt unber&uuml;hrt. Nach dem Speichern startet der Dienst kurz neu.</p>
+<input id="set_tgToken" class="cfg" placeholder="Telegram Bot-Token (von @BotFather)">
+<input id="set_tgChatId" class="cfg" placeholder="Deine Telegram-User-ID (Chat-ID)">
+<input id="set_xboxMac" class="cfg" placeholder="Xbox MAC-Adresse, z.B. AA:BB:CC:DD:EE:FF">
+<input id="set_xboxBroadcast" class="cfg" placeholder="Broadcast-Adresse (Standard 192.168.1.255)">
+<button onclick="saveSettings()">Speichern &amp; Dienst neu starten</button>
+<div id="setresult"></div>
 <script>
 var stateNames = {
   queued: 'in Warteschlange',
@@ -131,7 +141,33 @@ async function scanNow() {
   refresh();
 }
 
+async function loadSettings() {
+  try {
+    var r = await fetch('/api/settings');
+    var d = await r.json();
+    document.getElementById('set_tgToken').placeholder = d.tgTokenSet ? 'Telegram Bot-Token (gesetzt)' : 'Telegram Bot-Token (von @BotFather)';
+    document.getElementById('set_tgChatId').value = d.tgChatId || '';
+    document.getElementById('set_xboxMac').value = d.xboxMac || '';
+    document.getElementById('set_xboxBroadcast').value = d.xboxBroadcast || '';
+  } catch (e) {}
+}
+
+async function saveSettings() {
+  var payload = {
+    tgChatId: document.getElementById('set_tgChatId').value.trim(),
+    xboxMac: document.getElementById('set_xboxMac').value.trim(),
+    xboxBroadcast: document.getElementById('set_xboxBroadcast').value.trim()
+  };
+  var tok = document.getElementById('set_tgToken').value.trim();
+  if (tok) payload.tgToken = tok;
+  var r = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  var d = await r.json();
+  document.getElementById('setresult').innerHTML = '<p class="muted">' + esc(d.error || d.note || 'OK') + '</p>';
+  document.getElementById('set_tgToken').value = '';
+}
+
 refresh();
+loadSettings();
 setInterval(refresh, 3000);
 </script>
 </body>

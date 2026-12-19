@@ -1,37 +1,15 @@
 'use strict';
 
 // Telegram-Fernsteuerung fuer hoerbuch-debrid (optional).
-// Aktiviert sich nur, wenn TG_TOKEN gesetzt ist. Keine Abhaengigkeiten, Node >= 18.
-// Nimmt Magnet-/Download-Links an, meldet fertige Jobs als Push und kann per
-// Wake-on-LAN die Xbox aufwecken.
+// Liest seine Konfiguration aus ctx.botCfg (Env oder config.json).
+// Keine Abhaengigkeiten, Node >= 18.
 
 const dgram = require('dgram');
-
-const TG_TOKEN = String(process.env.TG_TOKEN || process.env.HD_TG_TOKEN || '').trim();
-const TG_CHAT_ID = String(process.env.TG_CHAT_ID || process.env.HD_TG_CHAT_ID || '').trim();
-const XBOX_MAC = String(process.env.XBOX_MAC || process.env.HD_XBOX_MAC || '').trim();
-const XBOX_BROADCAST = process.env.XBOX_BROADCAST || '192.168.1.255';
 
 function log(msg) { console.log(new Date().toISOString(), '[bot]', msg); }
 function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
 
-function api(method, payload) {
-  return fetch('https://api.telegram.org/bot' + TG_TOKEN + '/' + method, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  }).then(function (res) { return res.json(); });
-}
-
-async function send(chatId, text) {
-  try {
-    await api('sendMessage', { chat_id: chatId, text: text });
-  } catch (err) {
-    log('sendMessage fehlgeschlagen: ' + ((err && err.message) || err));
-  }
-}
-
-function wakeOnLan(mac) {
+function wakeOnLan(mac, broadcast) {
   const clean = String(mac).replace(/[^0-9a-fA-F]/g, '');
   if (clean.length !== 12) throw new Error('MAC-Adresse ist ungueltig');
   const buf = Buffer.alloc(102);
@@ -48,7 +26,7 @@ function wakeOnLan(mac) {
   });
   s.bind(function () {
     s.setBroadcast(true);
-    s.send(buf, 0, buf.length, 9, XBOX_BROADCAST, function () { s.close(); });
+    s.send(buf, 0, buf.length, 9, broadcast, function () { s.close(); });
   });
 }
 
@@ -64,11 +42,29 @@ function jobLine(j) {
 }
 
 module.exports = function start(ctx) {
-  if (!TG_TOKEN) {
-    log('deaktiviert (TG_TOKEN nicht gesetzt)');
-    return null;
+  const cfg = ctx.botCfg || {};
+  const TG_TOKEN = String(cfg.token || '').trim();
+  const TG_CHAT_ID = String(cfg.chatId || '').trim();
+  const XBOX_MAC = String(cfg.xboxMac || '').trim();
+  const XBOX_BROADCAST = String(cfg.xboxBroadcast || '192.168.1.255').trim() || '192.168.1.255';
+
+  function log2(msg) { console.log(new Date().toISOString(), '[bot]', msg); }
+
+  if (!TG_TOKEN) { log2('deaktiviert (kein Bot-Token gesetzt)'); return null; }
+  log2('aktiviert' + (TG_CHAT_ID ? ' (freigegeben: User ' + TG_CHAT_ID + ')' : ' (ACHTUNG: keine Chat-ID gesetzt, der Bot antwortet jedem)'));
+
+  function api(method, payload) {
+    return fetch('https://api.telegram.org/bot' + TG_TOKEN + '/' + method, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (res) { return res.json(); });
   }
-  log('aktiviert' + (TG_CHAT_ID ? ' (freigegeben: User ' + TG_CHAT_ID + ')' : ' (ACHTUNG: TG_CHAT_ID nicht gesetzt, der Bot antwortet jedem)'));
+
+  async function send(chatId, text) {
+    try { await api('sendMessage', { chat_id: chatId, text: text }); }
+    catch (err) { log2('sendMessage fehlgeschlagen: ' + ((err && err.message) || err)); }
+  }
 
   let offset = 0;
   let notifyChat = TG_CHAT_ID || '';
@@ -85,14 +81,14 @@ module.exports = function start(ctx) {
           if (!msg || !msg.text) continue;
           const fromId = String((msg.from && msg.from.id) || '');
           if (TG_CHAT_ID && fromId !== TG_CHAT_ID) {
-            log('ignoriere Nachricht von User ' + fromId);
+            log2('ignoriere Nachricht von User ' + fromId);
             continue;
           }
           notifyChat = String(msg.chat.id);
           await handle(msg.text.trim(), String(msg.chat.id), fromId);
         }
       } catch (err) {
-        log('getUpdates fehlgeschlagen: ' + ((err && err.message) || err));
+        log2('getUpdates fehlgeschlagen: ' + ((err && err.message) || err));
         await sleep(5000);
       }
     }
@@ -105,7 +101,7 @@ module.exports = function start(ctx) {
         return;
       }
       if (text === '/id') {
-        await send(chatId, 'Deine Telegram-User-ID: ' + fromId + '\n(als TG_CHAT_ID im Deployment eintragen, dann höre ich nur auf dich)');
+        await send(chatId, 'Deine Telegram-User-ID: ' + fromId + '\nDiese im Web-UI des Downloaders unter Einstellungen als Chat-ID eintragen, dann höre ich nur auf dich.');
         return;
       }
       if (text === '/status') {
@@ -123,10 +119,10 @@ module.exports = function start(ctx) {
       }
       if (text === '/xbox') {
         if (!XBOX_MAC) {
-          await send(chatId, 'Keine XBOX_MAC konfiguriert (im Deployment als XBOX_MAC eintragen, z.B. AA:BB:CC:DD:EE:FF).');
+          await send(chatId, 'Keine Xbox-MAC konfiguriert (im Web-UI des Downloaders unter Einstellungen eintragen).');
           return;
         }
-        wakeOnLan(XBOX_MAC);
+        wakeOnLan(XBOX_MAC, XBOX_BROADCAST);
         await send(chatId, 'Magic Packet an ' + XBOX_MAC + ' gesendet.');
         return;
       }
@@ -148,7 +144,7 @@ module.exports = function start(ctx) {
     notifyJob: function (job) {
       if (!notifyChat) return;
       if (job.state === 'done') {
-        send(notifyChat, 'Hoerbuch fertig: ' + (job.name || '(ohne Titel)') + (job.detail ? '\n' + job.detail : ''));
+        send(notifyChat, 'Hörbuch fertig: ' + (job.name || '(ohne Titel)') + (job.detail ? '\n' + job.detail : ''));
       } else if (job.state === 'error') {
         send(notifyChat, 'Job fehlgeschlagen: ' + (job.name || job.id) + '\n' + job.error);
       }
