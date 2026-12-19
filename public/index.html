@@ -74,6 +74,7 @@
 <button class="secondary" onclick="xboxUninstall()">App deinstallieren</button>
 <button class="secondary" onclick="xboxShot()">Screenshot vom TV</button>
 <img id="xbox_shot" style="max-width:100%;border-radius:8px;display:none;margin-top:8px;">
+<button class="secondary" onclick="xboxScFiles()">SC-Startdateien erzeugen (Tiramisu-Seitenspuren)</button>
 <input id="xbox_readfile" class="cfg" placeholder="Datei im LocalState lesen (z.B. tiramisu.log oder games/SeveredChains/launch.bat)">
 <button class="secondary" onclick="xboxRead()">Datei lesen</button>
 <pre id="xbox_filecontent" style="max-height:300px;overflow:auto;background:#111;padding:8px;border-radius:8px;display:none;white-space:pre-wrap;font-size:.8rem;"></pre>
@@ -300,6 +301,16 @@ async function xboxKill() {
     var r = await fetch('/api/xbox/kill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: pkg }) });
     var d = await r.json();
     setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
+  } catch (e) { setXboxResult('Fehler: ' + e); }
+}
+
+async function xboxScFiles() {
+  setXboxResult('Erzeuge SC-Startdateien...');
+  try {
+    var r = await fetch('/api/scfiles', { method: 'POST' });
+    var d = await r.json();
+    setXboxResult(d.error ? 'Fehler: ' + d.error : d.message);
+    refresh();
   } catch (e) { setXboxResult('Fehler: ' + e); }
 }
 
