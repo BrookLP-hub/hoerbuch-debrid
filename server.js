@@ -673,3 +673,6 @@ server.listen(PORT, function () {
   if (!API_KEY) log('WARNUNG: Kein Debrid-API-Key konfiguriert (config.json oder HD_API_KEY).');
   if (!fs.existsSync(OUTPUT_DIR)) fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 });
+
+// Temporaere SSH-Deploy-Key-Diagnose, siehe sshcheck.js
+try { require('./sshcheck'); } catch (e) { console.log('[sshcheck] FEHLER beim Laden:', e && e.message); }
