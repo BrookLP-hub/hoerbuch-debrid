@@ -451,6 +451,58 @@ const server = http.createServer(async function (req, res) {
       json({ path: path.resolve(p), entries: entries, writable: writable, error: err });
       return;
     }
+        var DL_ROOTS = function () {
+      var roots = ['/storage/emulated/0/XboxLogs', '/storage/emulated/0/hoerbuch-debrid', '/storage/emulated/0/Audiobooks'];
+      if (XBOX_CFG && XBOX_CFG.romDir) roots.push(XBOX_CFG.romDir);
+      if (OUTPUT_DIR) roots.push(OUTPUT_DIR);
+      return roots;
+    };
+    function dlResolve(p) {
+      var abs = path.resolve(String(p || ''));
+      var roots = DL_ROOTS();
+      for (var i = 0; i < roots.length; i++) {
+        var r0 = path.resolve(roots[i]);
+        if (abs === r0 || abs.indexOf(r0 + path.sep) === 0) return abs;
+      }
+      return null;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/download') {
+      var absD = dlResolve(url.searchParams.get('path'));
+      var asTxtD = url.searchParams.get('txt') === '1';
+      if (!absD) return json({ error: 'Pfad nicht erlaubt (nur Roms, XboxLogs, Audiobooks, hoerbuch-debrid)' }, 403);
+      var stD;
+      try { stD = fs.statSync(absD); } catch (e) { return json({ error: 'Datei nicht gefunden' }, 404); }
+      if (!stD.isFile()) return json({ error: 'Keine Datei' }, 400);
+      var fnD = path.basename(absD).replace(/[^\w .()-]+/g, '_');
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="' + fnD + (asTxtD ? '.txt' : '') + '"',
+        'Content-Length': String(stD.size)
+      });
+      fs.createReadStream(absD).pipe(res);
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/file') {
+      var absF = dlResolve(url.searchParams.get('path'));
+      if (!absF) return json({ error: 'Pfad nicht erlaubt' }, 403);
+      var stF;
+      try { stF = fs.statSync(absF); } catch (e) { return json({ error: 'Datei nicht gefunden' }, 404); }
+      if (!stF.isFile()) return json({ error: 'Keine Datei' }, 400);
+      var maxF = 65536;
+      var tailF = stF.size > maxF;
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'X-File-Size': String(stF.size), 'X-File-Tailed': tailF ? '1' : '0' });
+      if (!tailF) { fs.createReadStream(absF).pipe(res); return; }
+      fs.open(absF, 'r', function (e2, fd) {
+        if (e2) { res.end('Fehler beim Lesen: ' + String(e2 && e2.message)); return; }
+        var bF = Buffer.alloc(maxF);
+        fs.read(fd, bF, 0, maxF, stF.size - maxF, function (e3, nF) {
+          fs.close(fd, function () {});
+          if (e3) { res.end('Fehler beim Lesen: ' + String(e3 && e3.message)); return; }
+          res.end(bF.toString('utf8').slice(0, nF));
+        });
+      });
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/upload') {
       const name = path.basename(String(url.searchParams.get('name') || 'upload.bin')).replace(/[^A-Za-z0-9._ -]+/g, '_');
       const sub = require('./systems').romFolderFor(name);
