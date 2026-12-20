@@ -548,6 +548,13 @@ const server = http.createServer(async function (req, res) {
       try { json(await xboxApi.readFile(XBOX_CFG, folder, pfn, sub, name)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/xbox/logs') {
+      const pfn = url.searchParams.get('package') || '';
+      if (!pfn) return json({ error: 'Paket fehlt' }, 400);
+      if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
+      try { json(await xboxApi.pullLogs(XBOX_CFG, pfn)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/xbox/knownfolders') {
       if (!XBOX_CFG.host) return json({ error: 'Xbox nicht konfiguriert (Host unter Einstellungen)' }, 400);
       try { json(await xboxApi.listKnownFolders(XBOX_CFG)); } catch (err) { json({ error: String((err && err.message) || err) }, 502); }

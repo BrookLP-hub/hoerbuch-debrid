@@ -525,4 +525,65 @@ async function pushPath(cfg, source, pfn, dest, makePath, folder) {
   };
 }
 
-module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile };
+async function readFileFull(cfg, folder, pfn, sub, fileName) {
+  const kf = folder || 'LocalAppData';
+  let sub2 = normalizeDest(sub, false, kf);
+  let p = '/api/filesystem/apps/file?knownfolderid=' + enc(kf) + '&filename=' + enc(fileName);
+  if (kf === 'LocalAppData') p += '&packagefullname=' + enc(pfn);
+  if (sub2) p += '&path=' + enc(sub2);
+  const r = await request(cfg, 'GET', p);
+  return String(r.body || '');
+}
+
+// Logs von der Xbox auf den Homedroid ziehen (Tiramisu/SC-Diagnose).
+async function pullLogs(cfg, pfn, saveRoot) {
+  const scanDirs = [
+    { sub: '' },
+    { sub: 'drive_c/_z_write/jdk25/bin' },
+    { sub: 'games/severedchains' }
+  ];
+  const wanted = [
+    { sub: '', name: 'tiramisu.log' },
+    { sub: 'drive_c/_z_write/jdk25/bin', name: 'tiramisu_startup_crash.log' }
+  ];
+  for (const d of scanDirs) {
+    try {
+      const lst = await listFiles(cfg, 'LocalAppData', pfn, d.sub);
+      const arr = Array.isArray(lst) ? lst : ((lst && (lst.files || lst.Entries)) || []);
+      for (const e of arr) {
+        const nm = String((e && (e.name || e.Name || e.FileName)) || '');
+        const isFile = !e || e.type === undefined || Number(e.type) === 32;
+        if (!nm || !isFile) continue;
+        if (/\.log$/i.test(nm) || /^hs_err_pid/i.test(nm) || /^jvm-diag/i.test(nm)) {
+          if (!wanted.some(function (w) { return w.sub === d.sub && w.name === nm; })) {
+            wanted.push({ sub: d.sub, name: nm });
+          }
+        }
+      }
+    } catch (e) { /* Verzeichnis fehlt: normal */ }
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  let outDir = path.join(saveRoot || '/storage/emulated/0/XboxLogs', stamp);
+  try { fs.mkdirSync(outDir, { recursive: true }); }
+  catch (e) {
+    outDir = path.join(__dirname, 'xbox-logs', stamp);
+    fs.mkdirSync(outDir, { recursive: true });
+  }
+  const files = [];
+  for (const w of wanted) {
+    try {
+      const body = await readFileFull(cfg, 'LocalAppData', pfn, w.sub, w.name);
+      const safe = sanitizeName((w.sub ? w.sub.replace(/\//g, '__') + '__' : '') + w.name);
+      const local = path.join(outDir, safe);
+      fs.writeFileSync(local, body);
+      files.push({ name: w.name, sub: w.sub || 'LocalState', size: body.length, local: local, ok: true });
+      log('Log gesichert: ' + w.name + ' -> ' + local);
+    } catch (e) {
+      files.push({ name: w.name, sub: w.sub || 'LocalState', error: String((e && e.message) || e), ok: false });
+    }
+  }
+  const okCount = files.filter(function (f) { return f.ok; }).length;
+  return { ok: okCount > 0, dir: outDir, files: files, message: okCount + ' Log-Datei(en) gesichert in ' + outDir };
+}
+
+module.exports = { listApps: listApps, listKnownFolders: listKnownFolders, listFiles: listFiles, pushPath: pushPath, installAppx: installAppx, deleteTree: deleteTree, launchApp: launchApp, killApp: killApp, runningApps: runningApps, screenshot: screenshot, uninstallApp: uninstallApp, readFile: readFile, readFileFull: readFileFull, pullLogs: pullLogs };
